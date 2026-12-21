@@ -58,7 +58,7 @@ export default defineComponent({
 
     return () => (
       <div
-        class={["w-full p-[24px] mx-auto max-w-[1600px]", styles.home]}
+        class={["w-full p-[24px] mx-auto", styles.home]}
         style={cssVars.value}
       >
         <NSpin show={loading.value}>

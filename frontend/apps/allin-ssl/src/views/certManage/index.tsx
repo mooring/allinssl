@@ -178,7 +178,7 @@ export default defineComponent({
 		}
 
 		return () => (
-			<section ref={container} class="mx-auto max-w-[1600px] w-full p-6" aria-label={$t('t_2_1744258111238')}>
+			<section ref={container} class="mx-auto w-full p-6" aria-label={$t('t_2_1744258111238')}>
 				{/* 隔离其他页面针对 .n-data-table、.n-tag 等全局类的样式。 */}
 				<NConfigProvider abstract clsPrefix="cert">
 					<NFlex vertical size={12}>

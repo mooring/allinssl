@@ -58,7 +58,7 @@ export default defineComponent({
 
 		return () => (
 			<div class={['h-full flex flex-col', styles.surface]} style={cssVar.value}>
-				<div class="mx-auto max-w-[1600px] w-full p-6">
+				<div class="mx-auto w-full p-6">
 					{hasChildRoutes.value ? (
 						<RouterView />
 					) : (

@@ -1,6 +1,6 @@
 /* 分组页的页签和内容共用列表页的居中宽度，滚动条保留在窗口右侧。 */
 .sectionContent {
 	display: grid;
-	grid-template: auto minmax(0, 1fr) / minmax(0, 1600px);
+	grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 	justify-content: center;
 }
