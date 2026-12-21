@@ -9,6 +9,7 @@ import type { LogDisplayProps, LogLine, LogDisplayControllerExposes } from './ty
 // Absolute Internal Imports
 import { $t } from '@locales/index';
 import { useThemeCssVar } from '@baota/naive-ui/theme'; // 假设路径正确
+import { useClipboard } from '@vueuse/core';
 
 /**
  * @description LogDisplay 组件的控制器逻辑
@@ -117,6 +118,25 @@ export function useLogDisplayController(
 		URL.revokeObjectURL(url);
 	};
 
+	const { copy } = useClipboard({ legacy: true });
+	const copied = ref(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/**
+	 * @description 复制日志结果到剪贴板
+	 */
+	const copyLogs = async () => {
+		if (!logs.value) return;
+		try {
+			await copy(logs.value);
+			copied.value = true;
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => (copied.value = false), 2000);
+		} catch {
+			copied.value = false;
+		}
+	};
+
 	/**
 	 * @description 刷新日志
 	 */
@@ -153,5 +173,7 @@ export function useLogDisplayController(
 		cssVarStyles,
 		refreshLogs,
 		downloadLogs,
+		copyLogs,
+		copied,
 	};
 }

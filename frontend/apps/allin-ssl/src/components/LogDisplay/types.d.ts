@@ -71,4 +71,12 @@ export interface LogDisplayControllerExposes {
 	 * 下载日志的方法
 	 */
 	downloadLogs: () => void;
+	/**
+	 * 复制日志结果到剪贴板的方法
+	 */
+	copyLogs: () => Promise<void>;
+	/**
+	 * 是否刚复制成功（按钮反馈）
+	 */
+	copied: Ref<boolean>;
 }

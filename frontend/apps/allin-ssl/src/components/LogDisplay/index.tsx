@@ -8,7 +8,7 @@ import type { LogDisplayProps } from './types';
 
 // Absolute Internal Imports
 import { $t } from '@locales/index';
-import { DownloadOutline, RefreshOutline } from '@vicons/ionicons5';
+import { CopyOutline, CheckmarkOutline, DownloadOutline, RefreshOutline } from '@vicons/ionicons5';
 
 // Relative Internal Imports
 import { useLogDisplayController } from './useController';
@@ -54,6 +54,8 @@ export default defineComponent({
 			cssVarStyles,
 			refreshLogs,
 			downloadLogs,
+			copyLogs,
+			copied,
 		} = useLogDisplayController(props);
 
 		return () => (
@@ -92,6 +94,12 @@ export default defineComponent({
 									}}
 								</NButton>
 							)}
+							<NButton class="gradient-default-btn" onClick={copyLogs} size="small" disabled={isLoading.value || !logContent.value.length}>
+								{{
+									icon: () => <NIcon>{copied.value ? <CheckmarkOutline /> : <CopyOutline />}</NIcon>,
+									default: () => (copied.value ? '已复制' : $t('t_4_1747984130327')),
+								}}
+							</NButton>
 						</NSpace>
 					),
 					default: () => (

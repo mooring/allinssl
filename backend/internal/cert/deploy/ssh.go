@@ -65,9 +65,15 @@ func buildAuthMethods(password, privateKey string) ([]ssh.AuthMethod, error) {
 // 避免失败时只剩 "Process exited with status 1" 这种摘要，
 // 真正的错误原因（如 sudo: a password is required、nginx emerg）
 // 只躺在 DEBUG 日志里。调用方以 ERROR 级别记录该错误。
-func commandFailure(action, stdout, stderr string, err error) error {
+func commandFailure(action, server, command, stdout, stderr string, err error) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s失败: %v", action, err)
+	if server != "" {
+		fmt.Fprintf(&b, "\nSSH服务器: %s", server)
+	}
+	if command != "" {
+		fmt.Fprintf(&b, "\n执行命令: %s", command)
+	}
 	out := strings.TrimSpace(stdout)
 	errOut := strings.TrimSpace(stderr)
 	if out != "" {
@@ -109,6 +115,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 		config.Host = "[" + config.Host + "]"
 	}
 	addr := fmt.Sprintf("%s:%s", config.Host, port)
+	server := fmt.Sprintf("%s@%s", config.User, addr)
 
 	if config.Mode == "" || config.Mode == "password" {
 		config.PrivateKey = ""
@@ -127,7 +134,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 
 	client, err := ssh.Dial("tcp", addr, sshConfig)
 	if err != nil {
-		return fmt.Errorf("failed to dial: %v", err)
+		return fmt.Errorf("SSH连接失败 (%s): %v", server, err)
 	}
 	defer client.Close()
 
@@ -137,7 +144,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 		logger.Debug("[前置命令 STDOUT]", stdout)
 		logger.Debug("[前置命令 STDERR]", stderr)
 		if err != nil {
-			return commandFailure("执行前置命令", stdout, stderr, err)
+			return commandFailure("执行前置命令", server, preCmd, stdout, stderr, err)
 		}
 	}
 
@@ -151,16 +158,16 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 			for _, file := range files {
 				remoteDir := path.Dir(file.Path)
 				if err := sftpClient.MkdirAll(remoteDir); err != nil {
-					return fmt.Errorf("创建远程目录失败 %s: %v", remoteDir, err)
+					return fmt.Errorf("创建远程目录失败 %s (%s): %v", remoteDir, server, err)
 				}
 				dstFile, err := sftpClient.Create(file.Path)
 				if err != nil {
-					return fmt.Errorf("创建远程文件失败 %s: %v", file.Path, err)
+					return fmt.Errorf("创建远程文件失败 %s (%s): %v", file.Path, server, err)
 				}
 				_, err = dstFile.Write([]byte(file.Content))
 				dstFile.Close()
 				if err != nil {
-					return fmt.Errorf("写入远程文件失败 %s: %v", file.Path, err)
+					return fmt.Errorf("写入远程文件失败 %s (%s): %v", file.Path, server, err)
 				}
 				logger.Info("SFTP 上传文件成功: ", file.Path)
 			}
@@ -184,7 +191,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 			logger.Debug("[mkdir 命令 STDOUT]", stdout)
 			logger.Debug("[mkdir 命令 STDERR]", stderr)
 			if err != nil {
-				return commandFailure("创建目录", stdout, stderr, err)
+				return commandFailure("创建目录", server, mkdirCmd, stdout, stderr, err)
 			}
 
 			contentBase64 := base64.StdEncoding.EncodeToString([]byte(file.Content))
@@ -193,7 +200,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 			logger.Debug("[写文件命令 STDOUT]", stdout)
 			logger.Debug("[写文件命令 STDERR]", stderr)
 			if err != nil {
-				return commandFailure("写文件", stdout, stderr, err)
+				return commandFailure("写文件", server, fmt.Sprintf("echo <base64已省略> | base64 -d > %s", file.Path), stdout, stderr, err)
 			}
 			logger.Info("SSH 命令上传文件成功: ", file.Path)
 		}
@@ -205,7 +212,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 		logger.Debug("[后置命令 STDOUT]", stdout)
 		logger.Debug("[后置命令 STDERR]", stderr)
 		if err != nil {
-			return commandFailure("执行后置命令", stdout, stderr, err)
+			return commandFailure("执行后置命令", server, postCmd, stdout, stderr, err)
 		}
 	}
 
@@ -318,7 +325,7 @@ func DeployLocalhost(cfg map[string]any) error {
 	if ok {
 		stdout, errout, err := public.ExecCommand(beforeCmd)
 		if err != nil {
-			return commandFailure("前置命令执行", stdout, errout, err)
+			return commandFailure("前置命令执行", "localhost", beforeCmd, stdout, errout, err)
 		}
 	}
 
@@ -343,7 +350,7 @@ func DeployLocalhost(cfg map[string]any) error {
 	if ok {
 		stdout, errout, err := public.ExecCommand(afterCmd)
 		if err != nil {
-			return commandFailure("后置命令执行", stdout, errout, err)
+			return commandFailure("后置命令执行", "localhost", afterCmd, stdout, errout, err)
 		}
 	}
 	return nil

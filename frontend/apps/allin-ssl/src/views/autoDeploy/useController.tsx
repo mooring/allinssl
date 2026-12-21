@@ -340,7 +340,8 @@ export const useController = () => {
         ? `【${workflow.name}】 - ${$t("t_9_1745215914666")}`
         : $t("t_9_1745215914666"),
       component: HistoryModal,
-      area: 870,
+      area: "80vw",
+      modalStyle: { maxHeight: "60vh", overflowY: "auto" },
       componentProps: { id: workflow.id.toString() },
     });
   };
@@ -565,7 +566,8 @@ export const useHistoryController = (id: string) => {
     useDeployModal({
       title: $t("t_0_1746579648713"),
       component: HistoryLogsModal,
-      area: 730,
+      area: "80vw",
+      modalStyle: { maxHeight: "60vh", overflowY: "auto" },
       componentProps: { id: workflowId },
     });
   };
