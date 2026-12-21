@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type SSHConfig struct {
@@ -58,6 +59,36 @@ func buildAuthMethods(password, privateKey string) ([]ssh.AuthMethod, error) {
 	}
 
 	return methods, nil
+}
+
+// commandFailure 把命令的 stdout/stderr 详情拼进返回的错误，
+// 避免失败时只剩 "Process exited with status 1" 这种摘要，
+// 真正的错误原因（如 sudo: a password is required、nginx emerg）
+// 只躺在 DEBUG 日志里。调用方以 ERROR 级别记录该错误。
+func commandFailure(action, stdout, stderr string, err error) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s失败: %v", action, err)
+	out := strings.TrimSpace(stdout)
+	errOut := strings.TrimSpace(stderr)
+	if out != "" {
+		fmt.Fprintf(&b, "\n命令输出(stdout):\n%s", truncateOutput(out))
+	}
+	if errOut != "" {
+		fmt.Fprintf(&b, "\n命令错误(stderr):\n%s", truncateOutput(errOut))
+	}
+	if out == "" && errOut == "" {
+		b.WriteString("\n命令无输出(stdout/stderr 均为空)")
+	}
+	return fmt.Errorf("%s", b.String())
+}
+
+func truncateOutput(s string) string {
+	const max = 4000
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "\n...(输出过长，已截断)"
 }
 
 func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, postCmd string, logger *public.Logger) error {
@@ -106,7 +137,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 		logger.Debug("[前置命令 STDOUT]", stdout)
 		logger.Debug("[前置命令 STDERR]", stderr)
 		if err != nil {
-			return fmt.Errorf("执行前置命令失败: %v", err)
+			return commandFailure("执行前置命令", stdout, stderr, err)
 		}
 	}
 
@@ -153,7 +184,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 			logger.Debug("[mkdir 命令 STDOUT]", stdout)
 			logger.Debug("[mkdir 命令 STDERR]", stderr)
 			if err != nil {
-				return fmt.Errorf("创建目录失败: %v", err)
+				return commandFailure("创建目录", stdout, stderr, err)
 			}
 
 			contentBase64 := base64.StdEncoding.EncodeToString([]byte(file.Content))
@@ -162,7 +193,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 			logger.Debug("[写文件命令 STDOUT]", stdout)
 			logger.Debug("[写文件命令 STDERR]", stderr)
 			if err != nil {
-				return fmt.Errorf("写文件失败: %v", err)
+				return commandFailure("写文件", stdout, stderr, err)
 			}
 			logger.Info("SSH 命令上传文件成功: ", file.Path)
 		}
@@ -174,7 +205,7 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 		logger.Debug("[后置命令 STDOUT]", stdout)
 		logger.Debug("[后置命令 STDERR]", stderr)
 		if err != nil {
-			return fmt.Errorf("执行后置命令失败: %v", err)
+			return commandFailure("执行后置命令", stdout, stderr, err)
 		}
 	}
 
@@ -285,9 +316,9 @@ func DeployLocalhost(cfg map[string]any) error {
 	}
 	beforeCmd, ok := cfg["beforeCmd"].(string)
 	if ok {
-		_, errout, err := public.ExecCommand(beforeCmd)
+		stdout, errout, err := public.ExecCommand(beforeCmd)
 		if err != nil {
-			return fmt.Errorf("前置命令执行失败: %v, %s", err, errout)
+			return commandFailure("前置命令执行", stdout, errout, err)
 		}
 	}
 
@@ -310,9 +341,9 @@ func DeployLocalhost(cfg map[string]any) error {
 
 	afterCmd, ok := cfg["afterCmd"].(string)
 	if ok {
-		_, errout, err := public.ExecCommand(afterCmd)
+		stdout, errout, err := public.ExecCommand(afterCmd)
 		if err != nil {
-			return fmt.Errorf("后置命令执行失败: %v, %s", err, errout)
+			return commandFailure("后置命令执行", stdout, errout, err)
 		}
 	}
 	return nil
