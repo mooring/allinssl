@@ -15,8 +15,9 @@ export interface WorkflowItem {
 	content: string // 工作流脚本
 	exec_type: 'manual' | 'auto' // 执行类型
 	exec_time: string // 执行时间配置
-	last_run_status: 'success' | 'failed' | 'running' // 最后执行状态
+	last_run_status: 'success' | 'fail' | 'partial' | 'running' // 最后执行状态
 	cron: string // 执行时间
+	last_run_time: string // 最后执行时间
 	update_time: string // 更新时间
 	create_time: string | null // 创建时间
 }
@@ -81,7 +82,7 @@ export interface WorkflowHistoryItem {
 	create_time: number
 	end_time: string
 	exec_type: 'auto' | 'manual'
-	status: 'success' | 'failed' | 'pending'
+	status: 'success' | 'fail' | 'partial' | 'running'
 	workflow_id: string
 }
 
@@ -110,5 +111,10 @@ export interface UpdateWorkflowExecTypeParams {
 export interface EnableWorkflowParams {
 	id: string
 	active: string
+}
+
+/** 停止工作流请求参数 */
+export interface StopWorkflowParams {
+	id: string
 }
 

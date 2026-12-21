@@ -1,6 +1,11 @@
 package deploy
 
 import (
+	"ALLinSSL/backend/internal/cert/deploy/aliyun"
+	"ALLinSSL/backend/internal/cert/deploy/doge"
+	"ALLinSSL/backend/internal/cert/deploy/lecdn"
+	"ALLinSSL/backend/internal/cert/deploy/plugin"
+	"ALLinSSL/backend/internal/cert/deploy/webhook"
 	"ALLinSSL/backend/public"
 	"fmt"
 )
@@ -50,7 +55,7 @@ func Deploy(cfg map[string]any, logger *public.Logger) error {
 		return Deploy1panelSite(cfg)
 	case "ssh":
 		logger.Debug("使用ssh部署到指定路径...")
-		return DeploySSH(cfg)
+		return DeploySSH(cfg, logger)
 	case "aliyun-cdn":
 		logger.Debug("部署到阿里云CDN...")
 		return DeployAliCdn(cfg)
@@ -60,12 +65,21 @@ func Deploy(cfg map[string]any, logger *public.Logger) error {
 	case "aliyun-waf":
 		logger.Debug("部署到阿里云WAF...")
 		return DeployAliyunWaf(cfg)
+	case "aliyun-esa":
+		logger.Debug("部署到阿里云ESA...")
+		return aliyun.DeployAliyunESA(cfg)
+	case "aliyun-dcdn":
+		logger.Debug("部署到阿里云DCDN...")
+		return aliyun.DeployAliyunDcdn(cfg)
 	case "safeline-site":
 		logger.Debug("部署雷池WAF网站...")
 		return DeploySafeLineWafSite(cfg, logger)
 	case "safeline-panel":
 		logger.Debug("部署雷池WAF面板...")
 		return DeploySafeLineWaf(cfg)
+	case "safeline-portal":
+		logger.Debug("部署雷池WAF认证中心...")
+		return DeploySafeLineWafPortal(cfg, logger)
 	case "localhost":
 		logger.Debug("部署到本地...")
 		return DeployLocalhost(cfg)
@@ -87,6 +101,21 @@ func Deploy(cfg map[string]any, logger *public.Logger) error {
 	case "volcengine-dcdn":
 		logger.Debug("部署到火山DCDN...")
 		return DeployVolcEngineDCdn(cfg)
+	case "doge-cdn":
+		logger.Debug("部署到多吉云CDN...")
+		return doge.DeployCdn(cfg)
+	case "lecdn":
+		logger.Debug("部署到LeCDN...")
+		return lecdn.DeployLeCDN(cfg)
+	case "plugin":
+		logger.Debug("使用插件部署...")
+		return plugin.Deploy(cfg, logger)
+	case "webhook":
+		logger.Debug("通过Webhook推送证书...")
+		return webhook.Deploy(cfg)
+	case "rainyun-sslcenter":
+		logger.Debug("部署到雨云证书中...")
+		return DeployRainyunSSLCenter(cfg)
 	default:
 		return fmt.Errorf("不支持的部署: %s", providerName)
 	}

@@ -1,30 +1,32 @@
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { FormRules, NButton, NSpace, NSwitch, type DataTableColumns } from 'naive-ui'
+import { FormRules, NButton, NSpace, NSwitch, NText, NDivider, type DataTableColumns } from 'naive-ui'
 
 // 钩子和工具
 import {
 	useModal,
-	useTable,
-	useTablePage,
 	useDialog,
 	useModalHooks,
 	useForm,
 	useFormHooks,
 	useLoadingMask,
 } from '@baota/naive-ui/hooks'
+import { useListSearch, useListTable } from '@components/ListControls'
 import { useError } from '@baota/hooks/error'
-import { isDomain } from '@baota/utils/business'
+import { isDomain, isPort, isIp } from '@baota/utils/business'
 import { $t } from '@locales/index'
 
 // Store和组件
 import { useStore } from './useStore'
+import { useStore as useLayoutStore } from '@layout/useStore'
 import MonitorForm from './components/AddMonitorModel'
-import NotifyProviderSelect from '@components/NotifyProviderSelect'
-import TypeIcon from '@components/TypeIcon'
+import ImportMonitorModal from './components/ImportMonitorModal'
+import NotifyProviderMultiSelect from '@components/notifyProviderMultiSelect'
+import TypeIcon from '@components/typeIcon'
+import styles from './index.module.css'
 
 // 类型导入
-import type { Ref } from 'vue'
+import type { Ref, ComputedRef } from 'vue'
 import type {
 	AddSiteMonitorParams,
 	SiteMonitorItem,
@@ -37,16 +39,25 @@ import type {
  */
 interface MonitorControllerExposes {
 	// 表格相关
-	MonitorTable: ReturnType<typeof useTable>['component']
-	MonitorTablePage: ReturnType<typeof useTablePage>['component']
+	TableComponent: ReturnType<typeof useListTable>['TableComponent']
+	PageComponent: ReturnType<typeof useListTable>['PageComponent']
+	ColumnSettingsComponent: ReturnType<typeof useListTable>['ColumnSettingsComponent']
+	SearchComponent: ReturnType<typeof useListSearch>['SearchComponent']
 	loading: Ref<boolean>
-	param: Ref<SiteMonitorListParams>
-	data: Ref<{ list: SiteMonitorItem[]; total: number }>
+	checkedRowKeysRef: Ref<string[]>
+	handleBatchDelete: () => void
+	// param: Ref<SiteMonitorListParams>
+	// data: Ref<{ list: SiteMonitorItem[]; total: number }>
 	fetch: () => Promise<void>
 
 	// 表单和操作相关
 	openAddForm: () => void
+	openImportForm: () => void
+	openDetailPage: (row: SiteMonitorItem) => void
 	isDetectionAddMonitor: () => void
+
+	// 路由相关
+	hasChildRoutes: ComputedRef<boolean>
 }
 
 // 从Store中获取方法
@@ -60,9 +71,35 @@ const {
 	resetMonitorForm,
 	updateMonitorForm,
 } = useStore()
+const { notifyProvider, fetchNotifyProvider } = useLayoutStore()
 
 // 错误处理
 const { handleError } = useError()
+
+/**
+ * 验证域名（或IP）+端口格式
+ * @param value - 要验证的值
+ * @returns {boolean} 如果是有效的域名、IP地址或它们加端口的格式，则返回 true
+ */
+const isDomainWithPort = (value: string): boolean => {
+	if (!value) return false
+
+	// 检查是否包含端口号
+	const parts = value.split(':')
+
+	if (parts.length === 1) {
+		// 只有域名或IP，验证域名或IP地址
+		return isDomain(value) || isIp(value)
+	} else if (parts.length === 2) {
+		// 域名/IP+端口格式
+		const [host, port] = parts
+		if (!host || !port) return false
+		return (isDomain(host) || isIp(host)) && isPort(port)
+	}
+
+	// 超过一个冒号，格式不正确（IPv6除外，但这里暂不处理IPv6+端口的复杂情况）
+	return false
+}
 
 /**
  * 监控管理业务逻辑控制器
@@ -70,8 +107,13 @@ const { handleError } = useError()
  * @returns {MonitorControllerExposes} 返回controller对象
  */
 export const useController = (): MonitorControllerExposes => {
+	const checkedRowKeysRef = ref<string[]>([])
+	onMounted(fetchNotifyProvider)
 	const route = useRoute()
 	const router = useRouter()
+
+	// 判断是否为子路由
+	const hasChildRoutes = computed(() => route.path !== '/monitor')
 
 	/**
 	 * 创建表格列配置
@@ -79,6 +121,7 @@ export const useController = (): MonitorControllerExposes => {
 	 * @returns {DataTableColumns<SiteMonitorItem>} 返回表格列配置数组
 	 */
 	const createColumns = (): DataTableColumns<SiteMonitorItem> => [
+		{ type: 'selection' },
 		{
 			title: $t('t_13_1745289354528'),
 			key: 'name',
@@ -86,22 +129,27 @@ export const useController = (): MonitorControllerExposes => {
 		},
 		{
 			title: $t('t_17_1745227838561'),
-			key: 'site_domain',
+			key: 'target',
 			width: 180,
 			render: (row: SiteMonitorItem) => {
 				return (
-					<NButton tag="a" text type="primary" href={`https://${row.site_domain}`} target="_blank">
-						{row.site_domain}
-					</NButton>
+					<a
+						href={`https://${row.target}`}
+						target="_blank"
+						rel="noopener noreferrer"
+						style="color: var(--app-primary); text-decoration: none;"
+					>
+						{row.target}
+					</a>
 				)
 			},
 		},
 		{
 			title: $t('t_14_1745289354902'),
-			key: 'cert_domain',
+			key: 'common_name',
 			width: 180,
 			render: (row: SiteMonitorItem) => {
-				return row.cert_domain || '-'
+				return row.common_name || '-'
 			},
 		},
 		{
@@ -111,21 +159,86 @@ export const useController = (): MonitorControllerExposes => {
 		},
 		{
 			title: $t('t_16_1745289354902'),
-			key: 'state',
+			key: 'valid',
 			width: 100,
+			cellProps: (row) => ({ class: row.valid === 1 ? styles.success : styles.error }),
+			render: (row: SiteMonitorItem) => {
+				return row.valid === 1 ? '有效' : '无效'
+			},
 		},
 		{
 			title: $t('t_17_1745289355715'),
-			key: 'end_time',
+			key: 'not_after',
 			width: 150,
-			render: (row: SiteMonitorItem) => row.end_time + '(' + row.end_day + ')',
+			render: (row: SiteMonitorItem) => {
+				// 检查到期时间和剩余天数是否有效
+				const hasValidNotAfter = row.not_after && row.not_after !== 'undefined' && row.not_after.trim() !== ''
+				const hasValidDaysLeft = row.days_left !== undefined && row.days_left !== null && !isNaN(row.days_left)
+
+				// 如果任一数据无效，显示占位符
+				if (!hasValidNotAfter || !hasValidDaysLeft) {
+					return '-'
+				}
+
+				// 正常情况下显示完整的到期时间信息
+				return `${row.not_after}(${row.days_left}天)`
+			},
+		},
+		{
+			title: $t('t_2_1750399515511'),
+			key: 'except_end_time',
+			width: 150,
+			render: (row: SiteMonitorItem) => row.except_end_time || '-',
+		},
+		{
+			title: $t('t_19_1745289354676'),
+			key: 'last_time',
+			width: 150,
+			render: (row: SiteMonitorItem) => row.last_time || '-',
+		},
+		{
+			title: $t('t_0_1745295228865'),
+			key: 'update_time',
+			width: 150,
+			render: (row: SiteMonitorItem) => row.update_time || '-',
 		},
 		{
 			title: $t('t_18_1745289354598'),
-			key: 'report_type',
-			width: 150,
+			key: 'report_types',
+			width: 200, // 增加宽度以适应多选标签
 			render: (row: SiteMonitorItem) => {
-				return <TypeIcon icon={row.report_type} />
+				// 确保 report_types 数据格式正确处理
+				let reportTypes: string | string[]
+
+				if (typeof row.report_types === 'string') {
+					// 如果是逗号分隔的字符串，转换为数组以支持多选显示
+					reportTypes = row.report_types ? row.report_types.split(',').filter(Boolean) : []
+				} else if (Array.isArray(row.report_types)) {
+					// 如果已经是数组，直接使用
+					reportTypes = row.report_types
+				} else {
+					// 其他情况，设为空数组
+					reportTypes = []
+				}
+
+				// 如果没有通知类型，显示占位符
+				if (!reportTypes || (Array.isArray(reportTypes) && reportTypes.length === 0)) {
+					return <span class={styles.hint} style="font-size: 12px;">-</span>
+				}
+
+				return (
+					<NSpace size="small">
+						{reportTypes.map((value) => {
+							const account = notifyProvider.value.find((item) => item.value === value)
+							return (
+								<span key={value}>
+									<TypeIcon icon={account?.type || value} text={!account} />
+									{account && <span class="ml-1">{account.label}</span>}
+								</span>
+							)
+						})}
+					</NSpace>
+				)
 			},
 		},
 		{
@@ -137,12 +250,6 @@ export const useController = (): MonitorControllerExposes => {
 			},
 		},
 		{
-			title: $t('t_19_1745289354676'),
-			key: 'update_time',
-			width: 150,
-			render: (row: SiteMonitorItem) => row.update_time || '-',
-		},
-		{
 			title: $t('t_7_1745215914189'),
 			key: 'create_time',
 			width: 150,
@@ -150,21 +257,22 @@ export const useController = (): MonitorControllerExposes => {
 		{
 			title: $t('t_8_1745215914610'),
 			key: 'actions',
-			width: 150,
+			width: 200,
 			fixed: 'right' as const,
 			align: 'right',
-			render: (row: SiteMonitorItem) => {
-				return (
-					<NSpace justify="end">
-						<NButton size="tiny" strong secondary type="primary" onClick={() => openEditForm(row)}>
-							{$t('t_11_1745215915429')}
-						</NButton>
-						<NButton size="tiny" strong secondary type="error" onClick={() => confirmDelete(row)}>
-							{$t('t_12_1745215914312')}
-						</NButton>
-					</NSpace>
-				)
-			},
+			render: (row: SiteMonitorItem) => (
+				<NSpace justify="end">
+					<NButton size="tiny" strong secondary type="info" onClick={() => openDetailPage(row)}>
+						详情
+					</NButton>
+					<NButton size="tiny" strong secondary type="primary" onClick={() => openEditForm(row)}>
+						{$t('t_11_1745215915429')}
+					</NButton>
+					<NButton size="tiny" strong secondary type="error" onClick={() => confirmDelete(row)}>
+						{$t('t_12_1745215914312')}
+					</NButton>
+				</NSpace>
+			),
 		},
 	]
 
@@ -172,34 +280,23 @@ export const useController = (): MonitorControllerExposes => {
 	 * 表格实例
 	 * @description 创建表格实例并管理相关状态
 	 */
-	const {
-		component: MonitorTable,
-		loading,
-		param,
-		data,
-		total,
-		fetch,
-	} = useTable<SiteMonitorItem, SiteMonitorListParams>({
+	const { TableComponent, PageComponent, ColumnSettingsComponent, loading, param, fetch } = useListTable<
+		SiteMonitorItem,
+		SiteMonitorListParams
+	>({
 		config: createColumns(),
 		request: fetchMonitorList,
-		defaultValue: {
-			p: 1,
-			limit: 10,
-			search: '',
-		},
+		defaultValue: { p: 1, limit: 10, search: '' },
+		alias: { page: 'p', pageSize: 'limit' },
 		watchValue: ['p', 'limit'],
+		storage: 'monitorColumnSettings',
 	})
 
-	/**
-	 * 分页实例
-	 * @description 创建表格分页组件
-	 */
-	const { component: MonitorTablePage } = useTablePage({
-		param,
-		total,
-		alias: {
-			page: 'p',
-			pageSize: 'limit',
+	// 搜索实例
+	const { SearchComponent } = useListSearch({
+		onSearch: (value) => {
+			param.value.search = value
+			fetch()
 		},
 	})
 
@@ -213,6 +310,22 @@ export const useController = (): MonitorControllerExposes => {
 			area: 500,
 			component: MonitorForm,
 			footer: true,
+			onUpdateShow(show) {
+				if (!show) fetch()
+			},
+		})
+	}
+
+	/**
+	 * 打开导入监控弹窗
+	 * @description 显示导入监控的弹窗
+	 */
+	const openImportForm = (): void => {
+		useModal({
+			title: $t('t_0_1752724141380'),
+			area: 600,
+			component: ImportMonitorModal,
+			footer: false,
 			onUpdateShow(show) {
 				if (!show) fetch()
 			},
@@ -238,19 +351,34 @@ export const useController = (): MonitorControllerExposes => {
 	}
 
 	/**
+	 * 打开监控详情页面
+	 * @description 跳转到监控详情页面
+	 * @param {SiteMonitorItem} row - 监控项数据
+	 */
+	const openDetailPage = (row: SiteMonitorItem): void => {
+		router.push({
+			path: '/monitor/detail',
+			query: { id: row.id.toString() },
+		})
+	}
+
+	/**
 	 * 确认删除监控
 	 * @description 显示删除确认对话框
 	 * @param {SiteMonitorItem} row - 要删除的监控项
 	 */
-	const confirmDelete = (row: SiteMonitorItem): void => {
+	const confirmDelete = (row?: SiteMonitorItem): void => {
+		const ids = row ? [row.id.toString()] : [...checkedRowKeysRef.value]
+		if (ids.length === 0) return
 		useDialog({
-			title: $t('t_0_1745294710530'),
-			content: $t('t_22_1745289359036'),
+			title: row ? $t('t_0_1745294710530') : '批量删除监控',
+			content: row ? $t('t_22_1745289359036') : `确定要删除选中的 ${ids.length} 个监控及其错误记录吗？此操作不可恢复。`,
 			confirmText: $t('t_5_1744870862719'),
 			cancelText: $t('t_4_1744870861589'),
 			onPositiveClick: async () => {
-				await deleteExistingMonitor(row)
-				fetch()
+				if (!(await deleteExistingMonitor({ id: ids.join(',') }))) return false
+				checkedRowKeysRef.value = checkedRowKeysRef.value.filter((id) => !ids.includes(id))
+				await fetch()
 			},
 		})
 	}
@@ -278,14 +406,22 @@ export const useController = (): MonitorControllerExposes => {
 	}
 
 	return {
+		// 表格相关
+		TableComponent,
+		PageComponent,
+		ColumnSettingsComponent,
+		SearchComponent,
+		checkedRowKeysRef,
+		handleBatchDelete: () => confirmDelete(),
 		loading,
 		fetch,
-		MonitorTable,
-		MonitorTablePage,
-		isDetectionAddMonitor,
-		param,
-		data,
+		// 表单和操作相关
 		openAddForm,
+		openImportForm,
+		openDetailPage,
+		isDetectionAddMonitor,
+		// 路由相关
+		hasChildRoutes,
 	}
 }
 
@@ -304,7 +440,7 @@ interface MonitorFormControllerExposes {
  */
 export const useMonitorFormController = (data: UpdateSiteMonitorParams | null = null): MonitorFormControllerExposes => {
 	// 表单工具
-	const { useFormInput, useFormCustom, useFormInputNumber } = useFormHooks()
+	const { useFormInput, useFormCustom, useFormInputNumber, useFormSelect, useFormSwitch } = useFormHooks()
 
 	// 加载遮罩
 	const { open: openLoad, close: closeLoad } = useLoadingMask({ text: '正在提交信息，请稍后...' })
@@ -313,25 +449,95 @@ export const useMonitorFormController = (data: UpdateSiteMonitorParams | null = 
 	const { confirm } = useModalHooks()
 
 	/**
+	 * 创建分组标题
+	 * @param title 分组标题文本
+	 * @returns 分组标题配置
+	 */
+	const createGroupTitle = (title: string) => {
+		return useFormCustom(() => (
+			<NDivider style="margin: 12px 0 8px 0;">
+				<span class="font-medium">{title}</span>
+			</NDivider>
+		))
+	}
+
+	/**
 	 * 表单配置
 	 * @description 定义表单字段和布局
 	 */
 	const config = computed(() => [
 		useFormInput('名称', 'name'),
-		useFormInput('域名', 'domain'),
-		useFormInputNumber('周期(分钟)', 'cycle', { class: 'w-full' }),
+		useFormInput('域名/IP地址', 'target'),
+		useFormSelect(
+			'协议类型',
+			'monitor_type',
+			[
+				{ label: 'HTTPS', value: 'https' },
+				{ label: 'SMTP', value: 'smtp' },
+			],
+			{
+				disabled: data !== null, // 编辑模式下禁用协议类型选择
+			},
+		),
+		useFormInputNumber('周期(分钟)', 'cycle', {
+			class: 'w-full',
+			min: 1,
+			max: 1440,
+			precision: 0, // 确保只接受整数
+		}),
 		useFormCustom(() => {
+			// 确保 report_types 是数组格式
+			const currentValue = Array.isArray(monitorForm.value.report_types)
+				? monitorForm.value.report_types
+				: monitorForm.value.report_types
+					? typeof monitorForm.value.report_types === 'string'
+						? monitorForm.value.report_types.split(',').filter(Boolean)
+						: [monitorForm.value.report_types]
+					: []
+
 			return (
-				<NotifyProviderSelect
-					path="report_type"
+				<NotifyProviderMultiSelect
+					path="report_types"
 					isAddMode={true}
-					value={monitorForm.value.report_type}
-					valueType="type"
-					onUpdate:value={(item) => {
-						monitorForm.value.report_type = item.value
+					value={currentValue}
+					valueType="value"
+					onUpdate:value={(items) => {
+						monitorForm.value.report_types = items.map((item) => item.value)
 					}}
 				/>
 			)
+		}),
+		// 到期提醒设置分组
+		createGroupTitle('到期提醒设置'),
+		useFormInputNumber('提前天数', 'advance_day', {
+			class: 'w-full',
+			min: 1,
+			max: 365,
+			precision: 0, // 确保只接受整数
+		}),
+		useFormCustom(() => {
+			const advanceDay = monitorForm.value.advance_day || 30
+			return (
+				<NText
+					depth="3"
+					class={styles.hint}
+					style="font-size: 12px; margin-top: -8px; margin-bottom: 8px; display: block;"
+				>
+					系统将在证书到期前 {advanceDay} 天开始发送提醒通知
+				</NText>
+			)
+		}),
+		// 连续失败通知设置分组
+		createGroupTitle('连续失败通知设置'),
+		useFormInputNumber('重复发送间隔(次数)', 'repeat_send_gap', {
+			class: 'w-full',
+			min: 1,
+			max: 100,
+			precision: 0, // 确保只接受整数
+		}),
+		useFormSwitch('启用状态', 'active', {
+			checkedValue: 1,
+			uncheckedValue: 0,
 		}),
 	])
 
@@ -340,20 +546,77 @@ export const useMonitorFormController = (data: UpdateSiteMonitorParams | null = 
 	 */
 	const rules = {
 		name: { required: true, message: '请输入名称', trigger: 'input' },
-		domain: {
+		target: {
 			required: true,
-			message: '请输入正确的域名',
+			message: '请输入正确的域名或IP地址',
 			trigger: 'input',
-			validator: (rule: any, value: any, callback: any) => {
-				if (!isDomain(value)) {
-					callback(new Error('请输入正确的域名'))
+			validator: (_rule: any, value: any, callback: any) => {
+				if (!isDomainWithPort(value)) {
+					callback(new Error('请输入正确的域名或IP地址（支持域名:端口或IP:端口格式）'))
 				} else {
 					callback()
 				}
 			},
 		},
-		cycle: { required: true, message: '请输入周期', trigger: 'input', type: 'number', min: 1, max: 365 },
-		report_type: { required: true, message: '请选择消息通知类型', trigger: 'change' },
+		monitor_type: { required: true, message: '请选择协议类型', trigger: 'change' },
+		cycle: {
+			required: true,
+			message: '请输入周期(1-1440分钟)',
+			trigger: 'input',
+			type: 'number',
+			min: 1,
+			max: 1440,
+			validator: (_rule: any, value: any, callback: any) => {
+				if (value !== undefined && value !== null && !Number.isInteger(Number(value))) {
+					callback(new Error('周期必须为整数'))
+				} else {
+					callback()
+				}
+			},
+		},
+		report_types: {
+			required: true,
+			message: '请选择消息通知类型',
+			trigger: 'change',
+			validator: (_rule: any, value: any, callback: any) => {
+				if (!value || (Array.isArray(value) && value.length === 0)) {
+					callback(new Error('请至少选择一种消息通知类型'))
+				} else {
+					callback()
+				}
+			},
+		},
+		advance_day: {
+			required: true,
+			message: '请输入提前天数(1-365天)',
+			trigger: 'input',
+			type: 'number',
+			min: 1,
+			max: 365,
+			validator: (_rule: any, value: any, callback: any) => {
+				if (value !== undefined && value !== null && !Number.isInteger(Number(value))) {
+					callback(new Error('提前天数必须为整数'))
+				} else {
+					callback()
+				}
+			},
+		},
+		repeat_send_gap: {
+			required: true,
+			message: '请输入重复发送间隔(1-100次)',
+			trigger: 'input',
+			type: 'number',
+			min: 1,
+			max: 100,
+			validator: (_rule: any, value: any, callback: any) => {
+				if (value !== undefined && value !== null && !Number.isInteger(Number(value))) {
+					callback(new Error('重复发送间隔必须为整数'))
+				} else {
+					callback()
+				}
+			},
+		},
+		active: { required: true, message: '请选择启用状态', trigger: 'change', type: 'number' },
 	} as FormRules
 
 	/**
@@ -364,10 +627,9 @@ export const useMonitorFormController = (data: UpdateSiteMonitorParams | null = 
 	const request = async (params: AddSiteMonitorParams | UpdateSiteMonitorParams): Promise<void> => {
 		try {
 			if (data) {
-				await updateExistingMonitor({ ...params, id: data.id })
+				await updateExistingMonitor({ ...params, id: data.id } as UpdateSiteMonitorParams)
 			} else {
-				const { id, ...rest } = params
-				await addNewMonitor(rest)
+				await addNewMonitor(params as AddSiteMonitorParams)
 			}
 		} catch (error) {
 			handleError(error).default('添加失败')
@@ -402,6 +664,7 @@ export const useMonitorFormController = (data: UpdateSiteMonitorParams | null = 
 
 	// 组件挂载时更新表单数据
 	onMounted(() => {
+		fetchNotifyProvider()
 		updateMonitorForm(data)
 	})
 

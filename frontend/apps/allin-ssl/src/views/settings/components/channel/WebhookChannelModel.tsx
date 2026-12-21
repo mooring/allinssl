@@ -22,13 +22,6 @@ export default defineComponent({
 		const { fetchNotifyChannels } = useStore()
 		const { config, rules, webhookChannelForm, submitForm } = useWebhookChannelFormController()
 
-		if (props.data) {
-			const { name, config } = props.data
-			webhookChannelForm.value = {
-				name,
-				...config,
-			}
-		}
 		// 使用表单hooks
 		const {
 			component: WebhookForm,
@@ -36,7 +29,7 @@ export default defineComponent({
 			data,
 		} = useForm({
 			config,
-			defaultValue: webhookChannelForm,
+			defaultValue: { ...webhookChannelForm.value, ...props.data?.config, name: props.data?.name || '' },
 			rules,
 		})
 
@@ -65,6 +58,19 @@ export default defineComponent({
 		return () => (
 			<div class="webhook-channel-form">
 				<WebhookForm labelPlacement="top"></WebhookForm>
+
+				{/* 模板变量说明 */}
+				<div class="mt-4 p-4 bg-[var(--form-log-bg)] rounded-md">
+					<div class="font-medium text-[color:var(--form-label)] mb-3 text-xl">模板变量将在发送时替换成实际值：</div>
+					<div class="text-color5 space-y-3 text-lg">
+						<div>
+							<code class="px-2 py-1 bg-[var(--form-log-code-bg)] rounded text-lg font-mono">__subject__</code>：通知主题
+						</div>
+						<div>
+							<code class="px-2 py-1 bg-[var(--form-log-code-bg)] rounded text-lg font-mono">__body__</code>：通知内容
+						</div>
+					</div>
+				</div>
 			</div>
 		)
 	},

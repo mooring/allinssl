@@ -1,9 +1,17 @@
-import { computed, ref, effectScope, onScopeDispose, watch } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { computed, ref, shallowRef, effectScope, onScopeDispose, watch } from 'vue'
+import { createGlobalState, useLocalStorage, usePreferredDark } from '@vueuse/core'
 import { darkTheme, lightTheme, useThemeVars } from 'naive-ui'
 import themes from './model'
 
 import type { ThemeName, ThemeItemProps, ThemeTemplate } from './types'
+
+// 主应用和独立创建的弹窗、消息等共用项目主题。未注册时仍使用包内预设。
+type ProjectThemes = Partial<Record<ThemeName, ThemeTemplate['themeOverrides']>>
+const projectThemes = shallowRef<ProjectThemes>({})
+
+export function setProjectThemes(themes: ProjectThemes) {
+	projectThemes.value = themes
+}
 
 // 驼峰命名转中划线命名的缓存
 const camelToKebabCache = new Map<string, string>()
@@ -31,28 +39,32 @@ const camelToKebabCase = (str: string): string => {
  * @param {ThemeName} name 初始主题名称
  * @returns 主题状态和方法
  */
-export const useTheme = (name?: ThemeName) => {
-	// 主题状态
-	const themeActive = useLocalStorage<ThemeName>('theme-active', name || 'defaultLight') // 主题名称
-
-	// 主题激活状态 Ref
-	const themeActiveOverrides = ref<ThemeTemplate | null>(null)
-
-	// 是否暗黑
-
-	// const isDark = useDark()
-
-	// 禁用自动切换暗色模式避免错误
-	const isDark = ref(false)
-
-	// 主题
-	const theme = computed(() => {
-		return isDark.value ? darkTheme : lightTheme
+export const useTheme = createGlobalState((name?: ThemeName) => {
+	// 所有页面和独立弹窗共用同一份偏好与系统监听。沿用原存储键，兼容既有手动选择。
+	const stored = useLocalStorage<ThemeName>('theme-active', name || 'defaultLight')
+	const prefersDark = usePreferredDark()
+	const themePreference = computed({
+		get: () => stored.value === 'system' || Object.prototype.hasOwnProperty.call(themes, stored.value) ? stored.value : 'defaultLight',
+		set: (value: ThemeName) => { stored.value = value },
 	})
+	// 系统切换仅改变生效的配色，保留用户选择的「跟随系统」。
+	const themeActive = computed({
+		get: () => themePreference.value === 'system'
+			? (prefersDark.value ? 'defaultDark' : 'defaultLight')
+			: themePreference.value,
+		set: (value: ThemeName) => { themePreference.value = value },
+	})
+	const themeActiveOverrides = shallowRef<ThemeTemplate | null>(null)
+	const isDark = computed(() => themes[themeActive.value]?.type === 'dark')
+	const theme = computed(() => isDark.value ? darkTheme : lightTheme)
 
 	// 主题继承修改
 	const themeOverrides = computed(() => {
-		return themeActiveOverrides.value?.themeOverrides || {}
+		const preset = themeActiveOverrides.value
+		const base = preset?.name === themeActive.value ? preset.themeOverrides : undefined
+		const project = projectThemes.value[themeActive.value]
+		if (!project) return base || {}
+		return { ...base, ...project, common: { ...base?.common, ...project.common } }
 	})
 
 	// 预设配置
@@ -68,13 +80,18 @@ export const useTheme = (name?: ThemeName) => {
 	 */
 	const cutDarkMode = (hasAnimation: boolean = false, e?: MouseEvent) => {
 		// 检查当前主题是否存在暗黑模式
-		isDark.value = !isDark.value
-
+		// isDark.value = !isDark.value
+		
+		// 根据当前主题类型切换
+		const currentTheme = themes[themeActive.value]
+		const isCurrentlyDark = currentTheme?.type === 'dark'
+		
 		if (hasAnimation) {
 			// 如果有动画，则执行切换暗黑模式动画
 			cutDarkModeAnimation(e ? { clientX: e.clientX, clientY: e.clientY } : undefined)
 		} else {
-			themeActive.value = isDark.value ? 'defaultDark' : 'defaultLight'
+			// 切换到相反的主题
+			themeActive.value = isCurrentlyDark ? 'defaultLight' : 'defaultDark'
 		}
 		// 更新主题名称
 	}
@@ -87,11 +104,15 @@ export const useTheme = (name?: ThemeName) => {
 		// 先移除现有动画类
 		root.classList.remove('animate-to-light', 'animate-to-dark')
 
+		// 根据当前主题类型判断
+		const currentTheme = themes[themeActive.value]
+		const isCurrentlyDark = currentTheme?.type === 'dark'
+		
 		// 添加相应的动画类
-		root.classList.add(isDark.value ? 'animate-to-light' : 'animate-to-dark')
+		root.classList.add(isCurrentlyDark ? 'animate-to-light' : 'animate-to-dark')
 
 		// 切换主题
-		themeActive.value = isDark.value ? 'defaultDark' : 'defaultLight'
+		themeActive.value = isCurrentlyDark ? 'defaultLight' : 'defaultDark'
 		setTimeout(() => {
 			// 先移除现有动画类
 			root.classList.remove('animate-to-light', 'animate-to-dark')
@@ -132,7 +153,8 @@ export const useTheme = (name?: ThemeName) => {
 			const themeConfig = await themeItem.import()
 			const themeStyles = await themeItem.styleContent() // 获取主题样式内容
 			// 加载新样式
-			if (themeStyles || themeStyles) {
+			if (themeName !== themeActive.value) return
+			if (themeStyles) {
 				loadDynamicCss(themeStyles as string, 'theme-style')
 			}
 			// 更新激活的主题
@@ -154,26 +176,11 @@ export const useTheme = (name?: ThemeName) => {
 		return themeList
 	}
 
-	const scope = effectScope()
-	scope.run(() => {
-		watch(
-			themeActive,
-			(newVal) => {
-				// 移除之前的主题类名
-				if (themeActive.value) document.documentElement.classList.remove(themeActive.value)
-				// 添加新的主题类名
-				document.documentElement.classList.add(newVal)
-				// 更新主题名称
-				themeActive.value = newVal
-				// 加载主题样式
-				loadThemeStyles(newVal)
-			},
-			{ immediate: true },
-		)
-		onScopeDispose(() => {
-			scope.stop()
-		})
-	})
+	watch(themeActive, (active, previous) => {
+		if (previous) document.documentElement.classList.remove(previous)
+		document.documentElement.classList.add(active)
+		loadThemeStyles(active)
+	}, { immediate: true })
 
 	return {
 		// 状态
@@ -182,6 +189,7 @@ export const useTheme = (name?: ThemeName) => {
 		presetsOverrides,
 		isDark,
 		themeActive,
+		themePreference,
 		// 方法
 		getThemeList, // 获取主题列表
 		cutDarkModeAnimation, // 切换暗黑模式动画
@@ -189,13 +197,13 @@ export const useTheme = (name?: ThemeName) => {
 		loadThemeStyles, // 加载主题样式
 		loadDynamicCss, // 动态加载CSS内容
 	}
-}
+})
 
-/**
- * @description 主题样式提取
- * @param {string[]} options 主题变量
- * @param options
- */
+export const useDiscreteTheme = createGlobalState(() => {
+	const { theme, themeOverrides } = useTheme()
+	return computed(() => ({ theme: theme.value, themeOverrides: themeOverrides.value }))
+})
+
 /**
  * @description 主题样式提取
  * @param {string[]} options 主题变量

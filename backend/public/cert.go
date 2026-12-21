@@ -1,6 +1,7 @@
 package public
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -12,6 +13,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/pavlo-v-chernykh/keystore-go/v4"
+	"software.sslmate.com/src/go-pkcs12"
+	"strings"
 	"time"
 )
 
@@ -137,4 +141,103 @@ func GetSHA256(certStr string) (string, error) {
 
 	sha256Hash := sha256.Sum256(cert.Raw)
 	return hex.EncodeToString(sha256Hash[:]), nil
+}
+
+// PEMToPFX 将PEM格式的证书和私钥转换为PFX格式
+func PEMToPFX(certPEM, keyPEM, pfxPassword string) ([]byte, error) {
+	// 使用默认密码如果未提供
+	if pfxPassword == "" {
+		pfxPassword = "allinssl"
+	}
+
+	// 解析证书PEM
+	certBlock, _ := pem.Decode([]byte(certPEM))
+	if certBlock == nil || certBlock.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("无效的证书PEM格式")
+	}
+
+	// 解析私钥PEM
+	keyBlock, _ := pem.Decode([]byte(keyPEM))
+	if keyBlock == nil || (!strings.Contains(keyBlock.Type, "PRIVATE KEY")) {
+		return nil, fmt.Errorf("无效的私钥PEM格式")
+	}
+
+	// 解析X.509证书
+	cert, err := x509.ParseCertificate(certBlock.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("解析证书失败: %v", err)
+	}
+
+	// 尝试解析私钥(PKCS8、PKCS1 或 EC 格式)
+	var privKey interface{}
+	privKey, err = x509.ParsePKCS8PrivateKey(keyBlock.Bytes)
+	if err != nil {
+		privKey, err = x509.ParsePKCS1PrivateKey(keyBlock.Bytes)
+		if err != nil {
+			privKey, err = x509.ParseECPrivateKey(keyBlock.Bytes)
+			if err != nil {
+				return nil, fmt.Errorf("解析私钥失败: %v", err)
+			}
+		}
+	}
+
+	// 编码为PFX格式
+	pfxData, err := pkcs12.LegacyRC2.WithRand(rand.Reader).Encode(privKey, cert, nil, pfxPassword)
+	if err != nil {
+		return nil, fmt.Errorf("编码PFX失败: %v", err)
+	}
+
+	return pfxData, nil
+}
+
+// PfxToJks 将PFX格式证书转换为JKS格式
+func PfxToJks(pfxData []byte, pfxPassword, jksPassword, alias string) (*bytes.Buffer, error) {
+	if pfxPassword == "" {
+		return nil, fmt.Errorf("PFX 密码不能为空")
+	}
+	if jksPassword == "" {
+		jksPassword = pfxPassword
+	}
+	if alias == "" {
+		alias = "mycert"
+	}
+	// 解析 PFX，提取私钥、证书链
+	priv, cert, caCerts, err := pkcs12.DecodeChain(pfxData, pfxPassword)
+	if err != nil {
+		return nil, fmt.Errorf("解析 PFX 失败: %w", err)
+	}
+
+	// 序列化私钥，兼容多种类型
+	pkBytes, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, fmt.Errorf("私钥序列化失败: %w", err)
+	}
+
+	// 构建证书链
+	certChain := make([]keystore.Certificate, 0, len(caCerts)+1)
+	certChain = append(certChain, keystore.Certificate{
+		Type:    "X.509",
+		Content: cert.Raw,
+	})
+	for _, c := range caCerts {
+		certChain = append(certChain, keystore.Certificate{
+			Type:    "X.509",
+			Content: c.Raw,
+		})
+	}
+
+	// 创建 JKS 并写入条目
+	ks := keystore.New()
+	ks.SetPrivateKeyEntry(alias, keystore.PrivateKeyEntry{
+		PrivateKey:       pkBytes,
+		CertificateChain: certChain,
+	}, []byte(jksPassword))
+
+	// 写入到 Buffer
+	var buf bytes.Buffer
+	if err := ks.Store(&buf, []byte(jksPassword)); err != nil {
+		return nil, fmt.Errorf("生成 JKS 失败: %w", err)
+	}
+
+	return &buf, nil
 }

@@ -9,6 +9,22 @@
 	--n-dialog-title-padding: 0; /* 对话框标题内边距 */
 	--n-layout-content-background-color: #f8fafc; /* 内容区背景颜色 */
 
+	/* 自定义文本颜色 */
+	--n-text-color4: #1F2937; /* 亮色主题下的文本颜色 */
+	--n-text-color5: #4B5563;
+
+	--n-error-bg-color-light: rgba(248, 113, 113, 0.08);
+	--n-error-primary-color: #db2828;
+	--n-error-text-color: #E74E4E;
+	--n-error-border-color: #F56767;
+	--n-success-bg-color-light: #F6FFF8;
+	--n-success-status-color: #F4D1B4;
+	--n-success-primary-color: #F4D1B4;
+	--n-success-text-color: #2D8900;
+	--n-success-border-color: #25A63D;
+	--n-warning-bg-color-light: rgba(255, 251, 229, 0.42);
+	--n-warning-primary-color: #f2711c;
+
 	/* Home View Custom Colors */
 	--color-workflow-bg: rgba(16, 185, 129, 0.08);
 	--color-workflow-icon-wrapper-bg: rgba(16, 185, 129, 0.15);
@@ -21,22 +37,86 @@
 	--color-monitor-text: #8B5CF6; /* 紫色，用于图标和标题 */
 
 	--color-decorative-element-bg: #f0f9ff; /* 用于替换 Tailwind bg-blue-50 */
+
+	--content-bg-base: #ffffff;
+	--content-bg-secondary: #ffffff;
+
+	--border-color-transparent: #e5e7eb;
+	--form-more-color: #18a058;
+	--form-hint: theme('colors.gray.500');
+	--form-label: theme('colors.gray.700');
+	--offer-price: theme('colors.red.500');
+	--param-hint: theme('colors.orange.600');
+	--form-log-bg: #f9fafb;
+	--form-log-code-bg: #e5e7eb;
+	--form-divider-title-weight: 500;
+	--monitor-upload-progress-bar-bg: #18A058;
+	--table-link-type: none;
+
+	--setting-input-bg: #fafafa;
+	--setting-input-bg2: #fafafa;
+	--setting-title-primary: #333639;
+	--theme-select-bg: #FAFAFA;
+
+	--color-text-primary-success: #18A058;
+	--color-card-title: #333639;
 }
 
-:root.dark {
-	--n-layout-content-background-color: transparent; /* 内容区背景颜色 */
-
-	/* Home View Custom Colors - Dark Theme */
-	--color-workflow-bg: rgba(var(--n-success-color-rgb), 0.12); /* 使用 Naive UI 暗色主题成功色的 RGB 值，并调整透明度 */
-	--color-workflow-icon-wrapper-bg: rgba(var(--n-success-color-rgb), 0.22);
-
-	--color-cert-bg: rgba(var(--n-warning-color-rgb), 0.12); /* 使用 Naive UI 暗色主题警告色的 RGB 值，并调整透明度 */
-	--color-cert-icon-wrapper-bg: rgba(var(--n-warning-color-rgb), 0.22);
-
-	--color-monitor-bg: rgba(167, 139, 250, 0.12); /* 调整为较亮的紫色，并设置透明度 */
-	--color-monitor-icon-wrapper-bg: rgba(167, 139, 250, 0.22);
-	--color-monitor-text: #A78BFA; /* 较亮的紫色，用于暗色主题 */
-
-	--color-decorative-element-bg: rgba(30, 41, 59, 0.7); /* 暗色主题下的装饰背景色 */
+/* 自定义文本颜色工具类 */
+.text-color4 {
+	color: var(--n-text-color4);
 }
 
+.text-color3 {
+	color: var(--n-text-color-3);
+}
+
+.text-color5 {
+	color: var(--n-text-color5);
+}
+.setting-title {
+	color: var(--setting-title-primary);
+}
+
+/* 旧页面的自定义颜色与 Naive UI 主题同步。 */
+:root.defaultDark {
+	color-scheme: dark;
+	--n-layout-content-background-color: var(--app-bg);
+	--n-text-color4: var(--app-text-1);
+	--n-text-color5: var(--app-text-3);
+
+	--n-error-bg-color-light: color-mix(in srgb, var(--app-error) 10%, transparent);
+	--n-error-primary-color: var(--app-error);
+	--n-error-text-color: var(--app-error);
+	--n-error-border-color: var(--app-error);
+	--n-success-bg-color-light: color-mix(in srgb, var(--app-success) 10%, transparent);
+	--n-success-status-color: var(--app-success);
+	--n-success-primary-color: var(--app-success);
+	--n-success-text-color: var(--app-success);
+	--n-success-border-color: var(--app-success);
+	--n-warning-bg-color-light: color-mix(in srgb, var(--app-warning) 10%, transparent);
+	--n-warning-primary-color: var(--app-warning);
+
+	--content-bg-base: var(--app-card);
+	--content-bg-secondary: var(--app-card);
+	--border-color-transparent: var(--app-divider);
+	--form-more-color: var(--app-primary);
+	--form-hint: var(--app-text-3);
+	--form-label: var(--app-text-2);
+	--offer-price: var(--app-error);
+	--param-hint: var(--app-warning);
+	--param-notice: var(--app-warning);
+	--channel-link: var(--app-primary);
+	--channel-help: var(--app-primary);
+	--form-log-bg: var(--app-surface);
+	--form-log-code-bg: var(--app-bg);
+	--monitor-upload-progress-bar-bg: var(--app-primary);
+	--setting-input-bg: var(--app-surface);
+	--setting-input-bg2: var(--app-surface);
+	--setting-title-primary: var(--app-text-1);
+	--theme-select-bg: var(--app-surface);
+	--color-text-primary-success: var(--app-primary);
+	--color-card-title: var(--app-text-1);
+	--bt-card-bg-color: var(--app-card);
+	--bt-card-bg-color-active: var(--app-surface);
+}

@@ -5,14 +5,21 @@ import (
 	"ALLinSSL/backend/public/sqlite_migrate"
 	"database/sql"
 	"fmt"
-	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
 )
 
 func init() {
 	// 指定运行目录为当前目录
 	exePath, err := os.Executable()
+
+	// 如果为开发环境则使用工作目录
+	if strings.Contains(exePath, "go-build") {
+		exePath, _ = os.Getwd()
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "获取可执行文件路径失败: %v\n", err)
 		os.Exit(1)
@@ -27,6 +34,10 @@ func init() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "切换目录失败: %v\n", err)
 		os.Exit(1)
+	}
+	// 本机恢复命令只修改模块启用配置，不能触发主库初始化或迁移。
+	if len(os.Args) > 1 && os.Args[1] == "plugin" {
+		return
 	}
 
 	os.MkdirAll("data", os.ModePerm)
@@ -148,6 +159,8 @@ func init() {
 	INSERT INTO access_type (name, type) VALUES ('1panel', 'host');`)
 
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "cloudflare", "type": "host"}, []string{"name", "type"}, []any{"cloudflare", "host"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "rainyun", "type": "dns"}, []string{"name", "type"}, []any{"rainyun", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "rainyun", "type": "host"}, []string{"name", "type"}, []any{"rainyun", "host"})
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "cloudflare", "type": "dns"}, []string{"name", "type"}, []any{"cloudflare", "dns"})
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "huaweicloud", "type": "host"}, []string{"name", "type"}, []any{"huaweicloud", "host"})
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "huaweicloud", "type": "dns"}, []string{"name", "type"}, []any{"huaweicloud", "dns"})
@@ -156,6 +169,8 @@ func init() {
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "baidu", "type": "dns"}, []string{"name", "type"}, []any{"baidu", "dns"})
 
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "btwaf", "type": "host"}, []string{"name", "type"}, []any{"btwaf", "host"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "doge", "type": "host"}, []string{"name", "type"}, []any{"doge", "host"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "plugin", "type": "host"}, []string{"name", "type"}, []any{"plugin", "host"})
 
 	// 雷池
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "safeline", "type": "host"}, []string{"name", "type"}, []any{"safeline", "host"})
@@ -175,6 +190,23 @@ func init() {
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "aws", "type": "dns"}, []string{"name", "type"}, []any{"aws", "dns"})
 	InsertIfNotExists(db, "access_type", map[string]any{"name": "azure", "type": "dns"}, []string{"name", "type"}, []any{"azure", "dns"})
 
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "jdcloud", "type": "dns"}, []string{"name", "type"}, []any{"jdcloud", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "gcore", "type": "dns"}, []string{"name", "type"}, []any{"gcore", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "bunny", "type": "dns"}, []string{"name", "type"}, []any{"bunny", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "namedotcom", "type": "dns"}, []string{"name", "type"}, []any{"namedotcom", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "namesilo", "type": "dns"}, []string{"name", "type"}, []any{"namesilo", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "constellix", "type": "dns"}, []string{"name", "type"}, []any{"constellix", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "lecdn", "type": "host"}, []string{"name", "type"}, []any{"lecdn", "host"})
+
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "spaceship", "type": "dns"}, []string{"name", "type"}, []any{"spaceship", "dns"})
+
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "webhook", "type": "dns"}, []string{"name", "type"}, []any{"webhook", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "webhook", "type": "host"}, []string{"name", "type"}, []any{"webhook", "host"})
+
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "btdomain", "type": "dns"}, []string{"name", "type"}, []any{"btdomain", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "edgeone", "type": "dns"}, []string{"name", "type"}, []any{"edgeone", "dns"})
+	InsertIfNotExists(db, "access_type", map[string]any{"name": "acmedns", "type": "dns"}, []string{"name", "type"}, []any{"acmedns", "dns"})
+
 	err = sqlite_migrate.EnsureDatabaseWithTables(
 		"data/site_monitor.db",
 		"data/data.db",
@@ -184,47 +216,6 @@ func init() {
 		fmt.Println("错误:", err)
 	}
 
-	db1, err := sql.Open("sqlite", "data/site_monitor.db")
-	if err != nil {
-		// fmt.Println("创建数据库失败:", err)
-		return
-	}
-	defer db1.Close()
-	// 创建表
-	_, err = db1.Exec(`
-	PRAGMA journal_mode=WAL;
- 
-	create table IF NOT EXISTS site_monitor
-	(
-	    id              integer not null
-	        constraint site_monitor_pk
-	            primary key autoincrement,
-	    name            TEXT    not null,
-	    site_domain     TEXT    not null,
-	    cycle           integer not null,
-	    report_type     TEXT    not null,
-	    cert_domain     TEXT,
-	    ca              TEXT,
-	    active          integer,
-	    end_time        TEXT,
-	    end_day         TEXT,
-	    last_time       TEXT,
-	    except_end_time TEXT,
-	    create_time     TEXT,
-	    state           TEXT,
-	    update_time     TEXT,
-	    repeat_send_gap INTEGER
-	);
-       `)
-
-	err = sqlite_migrate.EnsureDatabaseWithTables(
-		"data/settings.db",
-		"data/data.db",
-		[]string{"settings", "users"}, // 你要迁移的表
-	)
-	if err != nil {
-		fmt.Println("错误:", err)
-	}
 	dbSetting, err := sql.Open("sqlite", "data/settings.db")
 	if err != nil {
 		//fmt.Println("创建 settings 数据库失败:", err)
@@ -272,13 +263,14 @@ func init() {
 	Isql := fmt.Sprintf(
 		`INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ('log_path', 'logs/ALLinSSL.log', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
 INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ( 'workflow_log_path', 'logs/workflows/', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
-INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ( 'timeout', '3600', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
+INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ( 'timeout', '86400', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
 INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ( 'https', '0', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
 INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ('session_key', '%s', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
 INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ('secure', '/%s', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);
 INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES ('port', '%d', '2025-04-15 15:58', '2025-04-15 15:58', 1, null);`, uuidStr, randomStr, port)
 
 	insertDefaultData(dbSetting, "settings", Isql)
+	InsertIfNotExists(dbSetting, "settings", map[string]any{"key": "plugin_dir"}, []string{"key", "value", "create_time", "update_time", "active"}, []any{"plugin_dir", "plugins", "2025-04-15 15:58", "2025-04-15 15:58", 1})
 
 	err = sqlite_migrate.EnsureDatabaseWithTables(
 		"data/accounts.db",
@@ -298,34 +290,163 @@ INSERT INTO settings (key, value, create_time, update_time, active, type) VALUES
 	_, err = dbAcc.Exec(`
 	PRAGMA journal_mode=WAL;
 
-	create table IF NOT EXISTS _accounts
-	(
-	    id          integer not null
-	        constraint _accounts_pk
-	            primary key autoincrement,
-	    private_key TEXT    not null,
-	    reg         TEXT    not null,
-	    email       TEXT    not null,
-	    create_time TEXT,
-	    update_time TEXT,
-	    type        TEXT
-	);
-
-	create table IF NOT EXISTS _eab
+	create table if not exists accounts
 	(
 		id          integer not null
-			constraint _eab_pk
+			constraint _accounts_pk
 				primary key autoincrement,
-		name        TEXT,
-		Kid         TEXT    not null,
-		HmacEncoded TEXT    not null,
-		ca          TEXT    not null,
+		private_key TEXT    ,
+		reg         TEXT    ,
+		email       TEXT    not null,
+		type        TEXT    not null,
+		Kid         TEXT    ,
+		HmacEncoded         TEXT    ,
+		CADirURL         TEXT    ,
 		create_time TEXT,
-		update_time TEXT,
-		mail        TEXT    not null
+		update_time TEXT
 	);
-
        `)
+	insertSql := `
+	insert into accounts (id, private_key, reg, email, create_time, update_time, type, Kid, HmacEncoded)
+	select a.id, a.private_key, a.reg, a.email, a.create_time, a.update_time, case when a.type like 'sslcom%' then 'sslcom' else a.type end, b.Kid,b.HmacEncoded
+	from _accounts a
+	left join _eab b
+		on a.email = b.mail and a.type like b.ca||'%';
+`
+	insertDefaultData(dbAcc, "accounts", insertSql)
+
+	sourceDBPath := "data/site_monitor.db"
+	if _, err := os.Stat(sourceDBPath); err != nil {
+		sourceDBPath = "data/data.db"
+	}
+
+	columnMapping := map[string]string{
+		"name":            "name",
+		"site_domain":     "target",
+		"report_type":     "report_types",
+		"active":          "active",
+		"last_time":       "last_time",
+		"except_end_time": "except_end_time",
+		"update_time":     "update_time",
+		"create_time":     "create_time",
+		"cycle":           "cycle",
+		"repeat_send_gap": "repeat_send_gap",
+	}
+
+	createTableSQL := `
+create table monitor
+(
+    id              integer                 not null
+        constraint monitor_pk
+            primary key autoincrement,
+    name            TEXT                    not null,
+    target          TEXT                    not null,
+    monitor_type    TEXT    default 'https' not null,
+    report_types    TEXT                    not null,
+    active          integer default 1,
+    info            TEXT,
+    last_time       TEXT,
+    except_end_time TEXT,
+    update_time     TEXT,
+    create_time     TEXT,
+    cycle           integer,
+    repeat_send_gap integer default 10,
+    advance_day     integer default 30,
+    valid           INTEGER default 0       not null
+);`
+
+	err = sqlite_migrate.MigrateSQLiteTable(
+		sourceDBPath,
+		"site_monitor",
+		"data/monitor.db",
+		"monitor",
+		columnMapping,
+		createTableSQL,
+		1000,
+	)
+	if err != nil {
+		//fmt.Println("迁移失败:", err)
+		return
+	}
+
+	dbMonitor, err := sql.Open("sqlite", "data/monitor.db")
+	if err != nil {
+		// fmt.Println("创建 monitor 数据库失败:", err)
+		return
+	}
+	defer dbMonitor.Close()
+	// 创建表
+	_, err = dbMonitor.Exec(`
+	PRAGMA journal_mode=WAL;
+	create table if not exists err_record
+	(
+		id          TEXT    not null
+			constraint err_record_pk
+				primary key,
+		monitor_id  INTEGER not null,
+		create_time TEXT    not null,
+		info        TEXT    not null,
+		msg         TEXT    not null
+	);
+	create index if not exists err_record_monitor_id_index
+    	on err_record (monitor_id);
+`)
+
+	dbPrivateCa, err := sql.Open("sqlite", "data/private_ca.db")
+	if err != nil {
+		// fmt.Println("创建 private_ca 数据库失败:", err)
+		return
+	}
+	defer dbPrivateCa.Close()
+	// 创建表
+	_, err = dbPrivateCa.Exec(`
+	PRAGMA journal_mode=WAL;
+	create table ca
+	(
+		id          integer         not null
+			constraint ca_pk
+				primary key autoincrement,
+		root_id     integer,
+		name        TEXT            not null,
+		cn          TEXT            not null,
+		o           TEXT default '' not null,
+		c           TEXT            not null,
+		cert        TEXT            not null,
+		key         TEXT            not null,
+		en_cert     TEXT,
+		en_key      TEXT,
+		algorithm   TEXT            not null,
+		key_length  integer,
+		not_before  TEXT            not null,
+		not_after   TEXT            not null,
+		create_time TEXT            not null
+	);
+	create index ca_root_id_index
+		on ca (root_id);
+	create table leaf
+	(
+		id          integer not null
+			constraint leaf_pk
+				primary key autoincrement,
+		ca_id       integer not null,
+		cn          TEXT    not null,
+		san         TEXT    not null,
+		usage       integer not null,
+		cert        TEXT    not null,
+		key         TEXT    not null,
+		en_cert     TEXT,
+		en_key      TEXT,
+		algorithm   TEXT    not null,
+		key_length  integer,
+		not_before  TEXT    not null,
+		not_after   TEXT    not null,
+		create_time TEXT    not null
+	);
+	
+	create index leaf_ca_id_index
+		on leaf (ca_id);
+`)
+
 }
 
 func insertDefaultData(db *sql.DB, table, insertSQL string) {

@@ -4,3 +4,9 @@
 .idea
 **/.history/
 /allinssl
+**/.vscode
+*_test.go
+*.exe
+*.syso
+/plugins
+/docs

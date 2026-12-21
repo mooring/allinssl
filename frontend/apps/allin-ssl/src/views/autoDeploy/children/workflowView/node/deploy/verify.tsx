@@ -1,7 +1,7 @@
 import { FormRules } from 'naive-ui'
 import { $t } from '@locales/index'
 import { createNodeValidator } from '@workflowView/lib/NodeValidator'
-import { isDomain } from '@baota/utils/business'
+import { isDomainOrWildcardDomain } from '@baota/utils/business'
 
 // 创建部署节点验证器
 const validator = createNodeValidator($t('t_11_1747817612051'))
@@ -51,13 +51,13 @@ export default {
 		if (!value) {
 			return new Error($t('t_0_1744958839535'))
 		}
-		if (!isDomain(value)) {
-			return new Error($t('t_0_1744958839535'))
-		}
 		return true
 	}, 'input'),
 
 	// 存储桶相关字段验证
 	region: validator.required('region', $t('t_25_1745735766651'), 'input'),
 	bucket: validator.required('bucket', $t('t_26_1745735767144'), 'input'),
+
+	// 插件相关字段验证
+	action: validator.required('action', '请选择插件方法', 'select'),
 } as FormRules

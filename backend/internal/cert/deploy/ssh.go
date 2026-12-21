@@ -4,10 +4,13 @@ import (
 	"ALLinSSL/backend/internal/access"
 	"ALLinSSL/backend/public"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 )
@@ -30,25 +33,34 @@ func buildAuthMethods(password, privateKey string) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
 
 	if privateKey != "" {
-		signer, err := ssh.ParsePrivateKey([]byte(privateKey))
-		if err != nil {
-			return nil, fmt.Errorf("unable to parse private key: %v", err)
+		var signer ssh.Signer
+		var err error
+		if password != "" {
+			signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(privateKey), []byte(password))
+			if err != nil {
+				return nil, fmt.Errorf("无法解析带密码的私钥: %v", err)
+			}
+		} else {
+			signer, err = ssh.ParsePrivateKey([]byte(privateKey))
+			if err != nil {
+				return nil, fmt.Errorf("无法解析私钥: %v", err)
+			}
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
 
-	if password != "" {
+	if password != "" && privateKey == "" {
 		methods = append(methods, ssh.Password(password))
 	}
 
 	if len(methods) == 0 {
-		return nil, fmt.Errorf("no authentication methods provided")
+		return nil, fmt.Errorf("未提供有效的认证方式")
 	}
 
 	return methods, nil
 }
 
-func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, postCmd string) error {
+func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, postCmd string, logger *public.Logger) error {
 	var port string
 	switch v := config.Port.(type) {
 	case float64:
@@ -60,11 +72,13 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 	default:
 		port = "22"
 	}
+
 	IPtype := public.CheckIPType(config.Host)
 	if IPtype == "IPv6" {
 		config.Host = "[" + config.Host + "]"
 	}
 	addr := fmt.Sprintf("%s:%s", config.Host, port)
+
 	if config.Mode == "" || config.Mode == "password" {
 		config.PrivateKey = ""
 	}
@@ -86,43 +100,103 @@ func writeMultipleFilesViaSSH(config SSHConfig, files []RemoteFile, preCmd, post
 	}
 	defer client.Close()
 
-	session, err := client.NewSession()
-	if err != nil {
-		return fmt.Errorf("会话创建失败: %v", err)
-	}
-	defer session.Close()
-
-	var script bytes.Buffer
-
+	// 执行前置命令
 	if preCmd != "" {
-		script.WriteString(preCmd + " && ")
-	}
-
-	for i, file := range files {
-		if i > 0 {
-			script.WriteString(" && ")
+		stdout, stderr, err := runSSHCommand(client, preCmd)
+		logger.Debug("[前置命令 STDOUT]", stdout)
+		logger.Debug("[前置命令 STDERR]", stderr)
+		if err != nil {
+			return fmt.Errorf("执行前置命令失败: %v", err)
 		}
-
-		dirCmd := fmt.Sprintf("mkdir -p $(dirname %q)", file.Path)
-		writeCmd := fmt.Sprintf("printf %%s '%s' > %s", file.Content, file.Path)
-
-		script.WriteString(dirCmd + " && " + writeCmd)
 	}
 
+	// 上传文件：先尝试 SFTP
+	var uploadErr error
+	sftpClient, sftpErr := sftp.NewClient(client)
+	if sftpErr == nil {
+		defer sftpClient.Close()
+
+		uploadErr = func() error {
+			for _, file := range files {
+				remoteDir := path.Dir(file.Path)
+				if err := sftpClient.MkdirAll(remoteDir); err != nil {
+					return fmt.Errorf("创建远程目录失败 %s: %v", remoteDir, err)
+				}
+				dstFile, err := sftpClient.Create(file.Path)
+				if err != nil {
+					return fmt.Errorf("创建远程文件失败 %s: %v", file.Path, err)
+				}
+				_, err = dstFile.Write([]byte(file.Content))
+				dstFile.Close()
+				if err != nil {
+					return fmt.Errorf("写入远程文件失败 %s: %v", file.Path, err)
+				}
+				logger.Info("SFTP 上传文件成功: ", file.Path)
+			}
+			return nil
+		}()
+		if uploadErr == nil {
+			logger.Info("全部文件通过 SFTP 上传成功")
+		} else {
+			logger.Debug("SFTP 上传失败，改用 SSH 命令上传，错误: ", uploadErr)
+		}
+	} else {
+		logger.Debug("创建 SFTP 客户端失败，改用 SSH 命令上传，错误: ", sftpErr)
+		uploadErr = sftpErr
+	}
+
+	// 如果 SFTP 上传失败，改用 ssh 命令上传文件
+	if uploadErr != nil {
+		for _, file := range files {
+			mkdirCmd := fmt.Sprintf("mkdir -p $(dirname %q)", file.Path)
+			stdout, stderr, err := runSSHCommand(client, mkdirCmd)
+			logger.Debug("[mkdir 命令 STDOUT]", stdout)
+			logger.Debug("[mkdir 命令 STDERR]", stderr)
+			if err != nil {
+				return fmt.Errorf("创建目录失败: %v", err)
+			}
+
+			contentBase64 := base64.StdEncoding.EncodeToString([]byte(file.Content))
+			writeCmd := fmt.Sprintf("echo %s | base64 -d > %s", contentBase64, file.Path)
+			stdout, stderr, err = runSSHCommand(client, writeCmd)
+			logger.Debug("[写文件命令 STDOUT]", stdout)
+			logger.Debug("[写文件命令 STDERR]", stderr)
+			if err != nil {
+				return fmt.Errorf("写文件失败: %v", err)
+			}
+			logger.Info("SSH 命令上传文件成功: ", file.Path)
+		}
+	}
+
+	// 执行后置命令
 	if postCmd != "" {
-		script.WriteString(" && " + postCmd)
-	}
-
-	cmd := script.String()
-
-	if err := session.Run(cmd); err != nil {
-		return fmt.Errorf("运行出错: %v", err)
+		stdout, stderr, err := runSSHCommand(client, postCmd)
+		logger.Debug("[后置命令 STDOUT]", stdout)
+		logger.Debug("[后置命令 STDERR]", stderr)
+		if err != nil {
+			return fmt.Errorf("执行后置命令失败: %v", err)
+		}
 	}
 
 	return nil
 }
 
-func DeploySSH(cfg map[string]any) error {
+func runSSHCommand(client *ssh.Client, cmd string) (string, string, error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return "", "", fmt.Errorf("新建会话失败: %v", err)
+	}
+	defer session.Close()
+
+	var stdoutBuf, stderrBuf bytes.Buffer
+	session.Stdout = &stdoutBuf
+	session.Stderr = &stderrBuf
+
+	err = session.Run(cmd)
+	return stdoutBuf.String(), stderrBuf.String(), err
+}
+
+func DeploySSH(cfg map[string]any, logger *public.Logger) error {
 	cert, ok := cfg["certificate"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("证书不存在")
@@ -180,7 +254,7 @@ func DeploySSH(cfg map[string]any) error {
 		{Path: certPath, Content: certPem},
 		{Path: keyPath, Content: keyPem},
 	}
-	err = writeMultipleFilesViaSSH(providerConfig, files, beforeCmd, afterCmd)
+	err = writeMultipleFilesViaSSH(providerConfig, files, beforeCmd, afterCmd, logger)
 	if err != nil {
 		return fmt.Errorf("SSH 部署失败: %v", err)
 	}

@@ -1,18 +1,64 @@
+.creationToolbar {
+  display: grid;
+  min-height: 6rem;
+  padding-inline: 2rem;
+  gap: 12px;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 30rem) minmax(max-content, 1fr);
+
+  > :first-child {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  > :last-child {
+    justify-content: flex-end;
+  }
+
+  :global(.n-input) {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 800px) {
+  .creationToolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 0;
+
+    > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
 .flowContainer {
-  @apply flex relative box-border w-full h-[calc(100vh-19rem)] overflow-x-auto overflow-y-auto p-[1rem];
+  @apply flex relative box-border w-full h-[calc(100vh-19rem)] overflow-hidden p-[1rem] justify-center;
+  background-color: var(--n-body-color);
+  user-select: none; /* 防止拖拽时选中文本 */
+  cursor: grab; /* 默认鼠标样式 */
+}
+
+.flowContainer:active {
+  cursor: grabbing; /* 拖拽时的鼠标样式 */
 }
 
 .flowProcess {
-  @apply relative h-full w-full;
+  @apply relative h-full;
 }
 
 .flowZoom {
-  @apply flex fixed items-center justify-between h-[4rem] w-[12.5rem] bottom-[4rem] z-[99];
+  @apply flex fixed items-center justify-between h-[4rem] w-[16rem] bottom-[6rem] z-[99];
 }
 
 .flowZoomIcon {
-  @apply w-[2.5rem] h-[2.5rem] cursor-pointer border flex items-center justify-center;
+  @apply w-[2.5rem] h-[2.5rem] cursor-pointer border flex items-center justify-center rounded-md;
   border-color: var(--n-border-color);
+  background-color: var(--n-card-color);
+  color: var(--n-text-color-2);
+}
+
+.flowZoomValue {
+  @apply text-[1.4rem] font-medium px-4;
+  color: var(--n-text-color-2);
 }
 
 /* 嵌套节点包装器样式 */
@@ -32,7 +78,8 @@
 }
 
 .configHeader {
-  @apply flex items-center justify-between px-4 py-3 border-b border-gray-200 ;
+  @apply flex items-center justify-between px-4 py-3 border-b;
+  border-color: var(--n-divider-color);
 }
 
 .configContent {
@@ -40,5 +87,6 @@
 }
 
 .emptyTip {
-  @apply flex items-center justify-center h-full text-gray-400 ;
+  @apply flex items-center justify-center h-full;
+  color: var(--n-text-color-3);
 }

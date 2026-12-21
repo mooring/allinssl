@@ -1,8 +1,9 @@
-import { NFormItem, NSwitch, NText, SelectOption } from 'naive-ui'
+import { NFormItem, NInput, NSwitch, NText, NTooltip, SelectOption } from 'naive-ui'
 import { $t } from '@locales/index'
 import { Ref } from 'vue'
 import { useFormHooks } from '@baota/naive-ui/hooks'
 import { noSideSpace } from '@lib/utils'
+import type { RadioOptionItem } from 'naive-ui/es/radio/src/interface'
 
 export interface FormOption extends SelectOption {
 	category?: string
@@ -14,7 +15,7 @@ export interface FormOption extends SelectOption {
  * 用于生成各种节点类型的表单配置项
  */
 export function createNodeFormConfig() {
-	const { useFormInput, useFormTextarea, useFormSelect } = useFormHooks()
+	const { useFormInput, useFormTextarea, useFormSelect, useFormRadioButton } = useFormHooks()
 
 	return {
 		/**
@@ -119,6 +120,24 @@ export function createNodeFormConfig() {
 		},
 
 		/**
+		 * 创建单选按钮组
+		 * @param label 标签
+		 * @param path 字段路径
+		 * @param options 选项数组
+		 * @param radioProps 单选按钮属性
+		 * @param formItemProps 表单项属性
+		 */
+		radioButton(
+			label: string,
+			path: string,
+			options: RadioOptionItem[],
+			radioProps: Record<string, any> = {},
+			formItemProps: Record<string, any> = {},
+		) {
+			return useFormRadioButton(label, path, options, radioProps = {}, formItemProps)
+		},
+
+		/**
 		 * 部署相关的表单配置
 		 */
 
@@ -142,7 +161,10 @@ export function createNodeFormConfig() {
 		siteDeploy() {
 			return [this.input($t('t_0_1747296173751'), 'siteName', { placeholder: $t('t_0_1748589752275') })]
 		},
-
+		
+		rainyunSSLCenterDeploy(){
+			return [this.input("证书ID", 'cert_id', { placeholder:"雨云证书中心中显示的ID"})]
+		},
 		/**
 		 * 创建1Panel站点相关字段
 		 * @param valueRef 值引用
@@ -186,6 +208,23 @@ export function createNodeFormConfig() {
 				this.input($t('t_17_1745227838561'), 'domain', { placeholder: $t('t_0_1744958839535') }),
 				this.input($t('t_7_1747280808936'), 'region', { placeholder: $t('t_25_1745735766651') }),
 				this.input($t('t_8_1747280809382'), 'bucket', { placeholder: $t('t_26_1745735767144') }),
+			]
+		},
+
+		/**
+		 * 创建阿里云ESA相关字段
+		 */
+		aliyunEsaDeploy() {
+			return [this.input('站点ID', 'site_id', { placeholder: '请输入ESA站点ID' })]
+		},
+
+		/**
+		 * 创建LeCDN相关字段
+		 */
+		leCdnDeploy() {
+			return [
+				this.input('站点ID', 'site_id', { placeholder: '请输入LeCDN站点ID' }),
+				this.input($t('t_17_1745227838561'), 'domain', { placeholder: $t('t_0_1744958839535') }),
 			]
 		},
 

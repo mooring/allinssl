@@ -1,12 +1,12 @@
 import { defineComponent } from 'vue'
-import { NInput, NButton } from 'naive-ui'
-import { Search } from '@vicons/carbon'
+import { NButton } from 'naive-ui'
 import { $t } from '@locales/index'
 import { useThemeCssVar } from '@baota/naive-ui/theme'
 import { useController } from './useController'
 
 import EmptyState from '@components/TableEmptyState'
 import BaseComponent from '@components/BaseLayout'
+import { ListBatchActions } from '@components/ListControls'
 
 /**
  * 授权API管理页面组件
@@ -15,7 +15,7 @@ import BaseComponent from '@components/BaseLayout'
 export default defineComponent({
 	name: 'AuthApiManage',
 	setup() {
-		const { ApiTable, ApiTablePage, param, fetch, total, openAddForm } = useController()
+		const { TableComponent, PageComponent, SearchComponent, openAddForm, checkedRowKeysRef, batchActionRef, handleCheck, handleBatchAction } = useController()
 		const cssVar = useThemeCssVar(['contentPadding', 'borderColor', 'headerHeight', 'iconColorHover'])
 
 		return () => (
@@ -24,51 +24,37 @@ export default defineComponent({
 					<BaseComponent
 						v-slots={{
 							headerLeft: () => (
-								<NButton type="primary" size="large" class="px-5" onClick={openAddForm}>
+								<NButton type="primary" size="medium" class="gradient-primary-btn px-5" onClick={openAddForm}>
 									{$t('t_0_1745289355714')}
 								</NButton>
 							),
-							headerRight: () => (
-								<NInput
-									v-model:value={param.value.search}
-									onKeydown={(e: KeyboardEvent) => {
-										if (e.key === 'Enter') fetch()
-									}}
-									onClear={() => useTimeoutFn(() => fetch(), 100)}
-									placeholder={$t('t_0_1745289808449')}
-									clearable
-									size="large"
-									class="min-w-[300px]"
-									v-slots={{
-										suffix: () => (
-											<div class="flex items-center cursor-pointer" onClick={fetch}>
-												<Search class="text-[var(--text-color-3)] w-[1.6rem] font-bold" />
-											</div>
-										),
-									}}
-								/>
-							),
+							headerRight: () => <SearchComponent class="header-search" size="medium" placeholder={$t('t_0_1745289808449')} />,
 							content: () => (
 								<div class="rounded-lg">
-									<ApiTable
+									<TableComponent
+										checkedRowKeys={checkedRowKeysRef.value}
+										onUpdateCheckedRowKeys={handleCheck}
+										rowKey={(row: any) => row.id.toString()}
 										size="medium"
+										scroll-x="1560"
 										v-slots={{
 											empty: () => <EmptyState addButtonText={$t('t_0_1745289355714')} onAddClick={openAddForm} />,
 										}}
 									/>
 								</div>
 							),
+							footerLeft: () => (
+								<div class="mt-4">
+									<ListBatchActions
+										v-model:action={batchActionRef.value}
+										count={checkedRowKeysRef.value.length}
+										onAction={handleBatchAction}
+									/>
+								</div>
+							),
 							footerRight: () => (
 								<div class="mt-4 flex justify-end">
-									<ApiTablePage
-										v-slots={{
-											prefix: () => (
-												<span>
-													{$t('t_15_1745227839354')} {total.value} {$t('t_16_1745227838930')}
-												</span>
-											),
-										}}
-									/>
+									<PageComponent />
 								</div>
 							),
 						}}

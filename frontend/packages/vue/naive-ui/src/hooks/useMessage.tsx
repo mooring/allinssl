@@ -1,6 +1,6 @@
-import { computed, getCurrentInstance } from 'vue'
+import { getCurrentInstance } from 'vue'
 import { useMessage as useNaiveMessage, createDiscreteApi, type MessageOptions } from 'naive-ui'
-import { useTheme } from '../theme'
+import { useDiscreteTheme } from '../theme'
 import type { MessageApiExtended } from '../types/message'
 
 /**
@@ -29,13 +29,7 @@ export function useMessage(): MessageApiExtended {
 	}
 
 	// 在非组件环境中使用createDiscreteApi
-	const { theme, themeOverrides } = useTheme()
-
-	// 创建configProviderProps
-	const configProviderProps = computed(() => ({
-		theme: theme.value,
-		themeOverrides: themeOverrides.value,
-	}))
+	const configProviderProps = useDiscreteTheme()
 
 	// 创建discreteMessage实例
 	const { message, unmount } = createDiscreteApi(['message'], { configProviderProps })
@@ -48,7 +42,6 @@ export function useMessage(): MessageApiExtended {
 				...options,
 				onAfterLeave: () => {
 					options.onAfterLeave?.()
-					unmount()
 				},
 			}
 			return method(content, newOptions)
@@ -67,7 +60,6 @@ export function useMessage(): MessageApiExtended {
 				...options,
 				onAfterLeave: () => {
 					options.onAfterLeave?.()
-					unmount()
 				},
 			}
 

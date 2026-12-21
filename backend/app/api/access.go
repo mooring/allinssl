@@ -4,9 +4,11 @@ import (
 	"ALLinSSL/backend/app/dto/response"
 	"ALLinSSL/backend/internal/access"
 	"ALLinSSL/backend/internal/cert/deploy"
+	"ALLinSSL/backend/internal/cert/deploy/plugin"
 	"ALLinSSL/backend/public"
-	"github.com/gin-gonic/gin"
 	"strings"
+
+	"github.com/gin-gonic/gin"
 )
 
 func GetAccessList(c *gin.Context) {
@@ -322,6 +324,8 @@ func TestAccess(c *gin.Context) {
 		result = deploy.TencentCloudAPITest(form.ID)
 	case "aliyun":
 		result = deploy.AliyunCdnAPITest(form.ID)
+	case "rainyun":
+		result = deploy.RainyunApiTest(form.ID)
 	case "qiniu":
 		result = deploy.QiniuAPITest(form.ID)
 	case "baidu":
@@ -353,7 +357,7 @@ func GetSiteList(c *gin.Context) {
 		public.FailMsg(c, err.Error())
 		return
 	}
-	
+
 	var siteList []response.AccessSiteList
 	switch form.Type {
 	case "btpanel-site":
@@ -370,4 +374,60 @@ func GetSiteList(c *gin.Context) {
 	}
 
 	public.SuccessData(c, siteList, len(siteList))
+}
+
+func GetPluginActions(c *gin.Context) {
+	var form struct {
+		Name string `form:"name"`
+	}
+	err := c.Bind(&form)
+	if err != nil {
+		public.FailMsg(c, err.Error())
+		return
+	}
+	form.Name = strings.TrimSpace(form.Name)
+	if form.Name == "" {
+		public.FailMsg(c, "插件名称不能为空")
+		return
+	}
+	data, err := plugin.GetActions(form.Name)
+	if err != nil {
+		public.FailMsg(c, err.Error())
+		return
+	}
+	public.SuccessData(c, data, len(data))
+	return
+}
+
+func GetPlugins(c *gin.Context) {
+	data, err := plugin.GetPlugins()
+	if err != nil {
+		public.FailMsg(c, err.Error())
+		return
+	}
+	public.SuccessData(c, data, len(data))
+	return
+}
+
+func GetPluginRawMetadata(c *gin.Context) {
+	var form struct {
+		Name string `form:"name"`
+	}
+	err := c.Bind(&form)
+	if err != nil {
+		public.FailMsg(c, err.Error())
+		return
+	}
+	form.Name = strings.TrimSpace(form.Name)
+	if form.Name == "" {
+		public.FailMsg(c, "插件名称不能为空")
+		return
+	}
+	data, err := plugin.GetPluginRawMetadata(form.Name)
+	if err != nil {
+		public.FailMsg(c, err.Error())
+		return
+	}
+	public.SuccessData(c, data, 0)
+	return
 }

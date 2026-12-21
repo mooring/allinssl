@@ -5,8 +5,11 @@ import {
 	executeWorkflow,
 	updateWorkflowExecType,
 	enableWorkflow,
+	stopWorkflow,
+	addWorkflow,
+	deleteExistingHistory
 } from '@/api/workflow'
-import { getEabList, addEab, deleteEab } from '@/api/access'
+import { getEabList, addEab, deleteEab, updateEab } from '@/api/access'
 import { useError } from '@baota/hooks/error'
 // import { useMessage } from '@baota/naive-ui/hooks'
 import { $t } from '@locales/index'
@@ -18,7 +21,7 @@ import type {
 	UpdateWorkflowExecTypeParams,
 	EnableWorkflowParams,
 } from '@/types/workflow'
-import type { EabItem, EabListParams, EabAddParams } from '@/types/access'
+import type { EabItem, EabListParams, EabAddParams, EabUpdateParams } from '@/types/access'
 import type { TableResponse } from '@baota/naive-ui/types/table'
 
 const { handleError } = useError()
@@ -30,26 +33,15 @@ const { handleError } = useError()
 export const useWorkflowStore = defineStore('workflow-store', () => {
 	// 刷新表格
 	const refreshTable = ref(false)
-	const isEditWorkFlow = ref(false) // 是否编辑工作流
-	// 表单数据
-	const workflowFormData = ref({
-		name: '',
-		templateType: 'quick',
-	})
-
-	// 模板选项
-	const workflowTemplateOptions = ref([
-		{ label: '快速部署模板', value: 'quick', description: '快速上线应用，简化流程' },
-		{ label: '高级自定义模板', value: 'advanced', description: '完全自定义的部署流程' },
-	])
 
 	// CA授权管理相关数据
-	// CA授权表单数据
-	const caFormData = ref<EabAddParams>({
-		name: '',
+	// ACME账户表单数据
+	const caFormData = ref<EabAddParams & { id?: string }>({
+		email: '',
 		Kid: '',
 		HmacEncoded: '',
 		ca: 'zerossl',
+		CADirURL: '',
 	})
 
 	// -------------------- 工具方法 --------------------
@@ -133,6 +125,54 @@ export const useWorkflowStore = defineStore('workflow-store', () => {
 	}
 
 	/**
+	 * 删除执行历史
+	 * @description 删除指定ID的执行历史
+	 * @param {string} workflowId - 工作流ID
+	 * @returns {Promise<boolean>} 是否删除成功
+	 */
+	const deleteExistingHistoryHandle = async (workflowId: string) => {
+		try {
+			const { message, fetch } = deleteExistingHistory({ id: workflowId })
+			message.value = true
+			await fetch()
+		} catch (error) {
+			handleError(error)
+		}
+	}
+
+	/**
+	 * 批量删除执行历史
+	 * @description 批量删除指定ID的执行历史
+	 * @param {string[]} ids - 执行历史ID数组
+	 * @returns {Promise<void>}
+	 */
+	const deleteBatchHistory = async (ids: any) => {
+		try {
+			const { message, fetch } = deleteExistingHistory({ id: ids })
+			message.value = true
+			await fetch()
+		} catch (error) {
+			handleError(error)
+			throw error
+		}
+	}
+	/**
+	 * 复制工作流
+	 * @description 复制指定的工作流配置
+	 * @param {WorkflowItem} workflow - 工作流对象
+	 * @returns {Promise<boolean>} 是否复制成功
+	 */
+	const copyExistingWorkflow = async (workflow: WorkflowItem) => {
+		try {
+			const { message, fetch } = addWorkflow(workflow);
+			message.value = true
+			await fetch()
+		} catch (error) {
+			handleError(error).default('复制工作流失败')
+		}
+	}
+
+	/**
 	 * 删除工作流
 	 * @description 删除指定的工作流配置
 	 * @param {number} id - 工作流ID
@@ -142,9 +182,26 @@ export const useWorkflowStore = defineStore('workflow-store', () => {
 		try {
 			const { message, fetch } = deleteWorkflow({ id: id.toString() })
 			message.value = true
-			await fetch()
+			return (await fetch())?.status === true
 		} catch (error) {
 			handleError(error).default($t('t_14_1745457488092'))
+			return false
+		}
+	}
+
+	/**
+	 * 停止工作流执行
+	 * @description 停止指定工作流的执行
+	 * @param {string} id - 工作流ID
+	 * @returns {Promise<void>} 停止执行结果
+	 */
+	const stopExistingWorkflow = async (id: string) => {
+		try {
+			const { message, fetch } = stopWorkflow({ id })
+			message.value = true
+			await fetch()
+		} catch (error) {
+			handleError(error).default($t('t_1_1747895712756'))
 		}
 	}
 
@@ -179,6 +236,21 @@ export const useWorkflowStore = defineStore('workflow-store', () => {
 	}
 
 	/**
+	 * 更新CA授权
+	 * @param {EabUpdateParams} params - CA授权更新数据
+	 */
+	const updateExistingEab = async (formData: EabUpdateParams): Promise<void> => {
+		try {
+			const { message, fetch } = updateEab(formData)
+			message.value = true
+			await fetch()
+			resetCaForm() // 重置表单
+		} catch (error) {
+			handleError(error)
+		}
+	}
+
+	/**
 	 * 删除CA授权
 	 * @param {string} id - CA授权ID
 	 */
@@ -193,23 +265,21 @@ export const useWorkflowStore = defineStore('workflow-store', () => {
 	}
 
 	/**
-	 * 重置CA表单
+	 * 重置ACME账户表单
 	 */
 	const resetCaForm = () => {
 		caFormData.value = {
-			name: '',
+			email: '',
 			Kid: '',
 			HmacEncoded: '',
 			ca: 'zerossl',
+			CADirURL: '',
 		}
 	}
 
 	return {
 		// 状态
 		refreshTable,
-		isEditWorkFlow,
-		workflowFormData,
-		workflowTemplateOptions,
 		caFormData,
 
 		// 方法
@@ -217,12 +287,17 @@ export const useWorkflowStore = defineStore('workflow-store', () => {
 		fetchWorkflowHistory,
 		deleteExistingWorkflow,
 		executeExistingWorkflow,
+		copyExistingWorkflow,
+		stopExistingWorkflow,
 		setWorkflowActive,
 		setWorkflowExecType,
 		fetchEabList,
 		addNewEab,
+		updateExistingEab,
 		deleteExistingEab,
 		resetCaForm,
+		deleteExistingHistoryHandle,
+		deleteBatchHistory,
 	}
 })
 

@@ -2,12 +2,15 @@ package main
 
 import (
 	_ "ALLinSSL/backend/migrations"
+	"ALLinSSL/backend/modules"
 	"ALLinSSL/backend/public"
+	"ALLinSSL/backend/route"
 	"ALLinSSL/backend/scheduler"
 	"ALLinSSL/backend/server"
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
+	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	ps "github.com/mitchellh/go-ps"
 	"os"
@@ -16,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 var s = &scheduler.Scheduler{}
@@ -27,10 +31,55 @@ var envVars = map[string]string{
 	"scheduler": "start",
 }
 
+/*
+				 _ooOoo_
+				o8888888o
+				88" . "88
+				(| -_- |)
+				O\  =  /O
+			 ____/`---'\____
+		   .'  \\|     |//  `.
+		  /  \\|||  :  |||//  \
+		 /  _||||| -:- |||||-  \
+		 |   | \\\  -  /// |   |
+		 | \_|  ''\---/''  |   |
+		 \  .-\__  `-`  ___/-. /
+		___`. .'  /--.--\  `. . ___
+	."" '<  `.___\_<|>_/___.'   >' "".
+	| | :  `- \`.;`\ _ /`;.`/ -`  : | |
+	\  \ `-.   \_ __\ /__ _/   .-` /  /
+=====`-.____`-.___\_____/___.-`____.-'======
+         `=---='		   `=---='
+
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         佛祖保佑       永无BUG
+*/
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println(`请不要直接运行本程序`)
+		//fmt.Println(`请不要直接运行本程序`)
 		// start()
+		if runtime.GOOS == "windows" {
+			go func() {
+				time.Sleep(1 * time.Second)
+				http := "http"
+				if public.GetSettingIgnoreError("https") == "1" {
+					http = "https"
+				}
+				secure := "/login"
+				if public.Secure != "" {
+					secure = public.Secure
+				}
+				url := fmt.Sprintf("%s://127.0.0.1:%s%s", http, public.Port, secure)
+				err := exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+				if err != nil {
+					fmt.Println("无法打开浏览器，请手动访问：", url)
+				} else {
+					fmt.Println("正在打开浏览器，请稍候...", url)
+				}
+			}()
+			mainRun()
+		}
 		return
 	}
 	env, err := godotenv.Read(envPath)
@@ -40,8 +89,39 @@ func main() {
 
 	cmd := os.Args[1]
 	switch cmd {
+	case "plugin":
+		if len(os.Args) != 4 || os.Args[2] != "disable" {
+			fmt.Println("用法: plugin disable <插件标识>")
+			return
+		}
+		if err := modules.Disable("data", os.Args[3]); err != nil {
+			fmt.Println("停用模块失败:", err)
+			os.Exit(1)
+		}
+		fmt.Println("模块已停用，请重启 ALLinSSL 使配置生效")
 	case "start":
 		mainRun()
+	case "help":
+		fmt.Println(`
+ALLinSSL 管理命令:
+plugin disable <插件标识> - 本机停用模块，重启后生效
+start - 启动 ALLinSSL
+1 - 后台运行 ALLinSSL（仅支持linux）
+2 - 停止 ALLinSSL
+3 - 重启 ALLinSSL
+4 - 设置安全入口
+5 - 设置用户名
+6 - 设置密码
+7 - 设置端口号
+8 - 停止 web 服务
+9 - 启动 web 服务
+10 - 重启 web 服务
+11 - 停止后台调度服务
+12 - 启动后台调度服务
+13 - 重启后台调度服务
+14 - 关闭 HTTPS
+15 - 查看面板地址和用户信息
+`)
 	case "1":
 		fmt.Println("Starting ALLinSSL...")
 		if checkRun() {
@@ -78,16 +158,8 @@ func main() {
 			fmt.Print("请输入安全入口: ")
 			fmt.Scanln(&secure)
 		}
-		if len(secure) < 5 {
-			fmt.Println("安全入口至少需要5位")
-			return
-		}
-		if secure[0] != '/' {
+		if secure != "" && secure[0] != '/' {
 			secure = "/" + secure
-		}
-		if secure == "/login" {
-			fmt.Println("安全入口不能是/login")
-			return
 		}
 		err := public.UpdateSetting("secure", secure)
 		if err != nil {
@@ -322,6 +394,19 @@ func control() (err error) {
 
 func mainRun() {
 	if checkRun() {
+		manager, err := modules.Initialize(public.GetSettingIgnoreError("plugin_dir"), "data")
+		if err != nil {
+			fmt.Println("初始化模块插件失败:", err)
+			return
+		}
+		// 在模块启动前登记原始业务接口，模块初始化时即可调用主服务。
+		route.Register(gin.New())
+		if err := manager.Start(); err != nil {
+			fmt.Println("发现模块插件失败:", err)
+			manager.Close()
+			return
+		}
+		defer manager.Close()
 		pid := os.Getpid()
 		os.WriteFile(pidPath, []byte(fmt.Sprintf("%d", pid)), 0644)
 		defer os.Remove(pidPath)
@@ -338,9 +423,17 @@ func mainRun() {
 		fmt.Println("调度器启动成功")
 
 		c := make(chan os.Signal, 1)
-		signal.Notify(c, syscall.SIGHUP)
+		signal.Notify(c, syscall.SIGHUP, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(c)
 		for {
-			<-c
+			if sig := <-c; sig != syscall.SIGHUP {
+				manager.Close()
+				s.Stop()
+				if public.ShutdownFunc != nil {
+					public.ShutdownFunc()
+				}
+				return
+			}
 			run()
 		}
 	} else {

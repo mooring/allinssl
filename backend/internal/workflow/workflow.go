@@ -2,8 +2,10 @@ package workflow
 
 import (
 	"ALLinSSL/backend/public"
+	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -31,7 +33,7 @@ func GetList(search string, p, limit int64) ([]map[string]any, int, error) {
 		limits = []int64{0, limit}
 		if p > 1 {
 			limits[0] = (p - 1) * limit
-			limits[1] = p * limit
+			limits[1] = limit
 		}
 	}
 
@@ -82,9 +84,19 @@ func DelWorkflow(id string) error {
 		return err
 	}
 	defer s.Close()
-	_, err = s.Where("id=?", []interface{}{id}).Delete()
+	ids := strings.Split(id, ",")
+	params := make([]any, len(ids))
+	for i, value := range ids {
+		params[i] = strings.TrimSpace(value)
+	}
+	_, err = s.Where("id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+")", params).Delete()
 	if err != nil {
 		return err
+	}
+	// 清理工作流历史记录
+	err = CleanWorkflowHistory(params)
+	if err != nil {
+		return fmt.Errorf("清理工作流历史记录失败: %v", err)
 	}
 	return nil
 }
@@ -123,13 +135,38 @@ func UpdWorkflow(id, name, content, execType, active, execTime string) error {
 }
 
 func UpdExecType(id, execType string) error {
-	err := UpdDb(id, map[string]interface{}{
-		"exec_type": execType,
-	})
+	s, err := GetSqlite()
 	if err != nil {
 		return err
 	}
-	return nil
+	data, err := s.Where("id=?", []interface{}{id}).Select()
+	s.Close()
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return fmt.Errorf("工作流不存在")
+	}
+	// 内容里的开始节点也保存了触发方式，需与列表同步，否则编辑时仍显示旧值
+	var node map[string]any
+	content, _ := data[0]["content"].(string)
+	if err = json.Unmarshal([]byte(content), &node); err != nil {
+		return fmt.Errorf("检测到工作流配置有问题：%v", err)
+	}
+	config, ok := node["config"].(map[string]any)
+	if !ok {
+		config = map[string]any{}
+		node["config"] = config
+	}
+	config["exec_type"] = execType
+	body, err := json.Marshal(node)
+	if err != nil {
+		return err
+	}
+	return UpdDb(id, map[string]interface{}{
+		"exec_type": execType,
+		"content":   string(body),
+	})
 }
 
 func UpdActive(id, active string) error {
@@ -172,10 +209,8 @@ func ExecuteWorkflow(id string) error {
 		err = RunWorkflow(c, ctx)
 		if err != nil {
 			fmt.Println("执行工作流失败:", err)
-			SetWorkflowStatus(id, RunID, "fail")
-		} else {
-			SetWorkflowStatus(id, RunID, "success")
 		}
+		SetWorkflowStatus(id, RunID, ctx.GetWorkflowStatus(err))
 	}(id, content)
 	return nil
 }
@@ -206,6 +241,14 @@ func resolveInputs(inputs []WorkflowNodeParams, ctx *ExecutionContext) map[strin
 }
 
 func RunNode(node *WorkflowNode, ctx *ExecutionContext) error {
+	executionCtx := ctx.Context
+	// 兼容直接构造执行上下文、未指定取消上下文的现有调用。
+	if executionCtx == nil {
+		executionCtx = context.Background()
+	}
+	if err := executionCtx.Err(); err != nil {
+		return err
+	}
 	// 获取上下文
 	inputs := resolveInputs(node.Inputs, ctx)
 	// 组装参数
@@ -220,7 +263,11 @@ func RunNode(node *WorkflowNode, ctx *ExecutionContext) error {
 	node.Config["NodeId"] = node.Id
 
 	// 执行当前节点
-	result, err := Executors(node.Type, node.Config)
+	result, err := executeWithContext(executionCtx, node.Type, node.Config)
+	// 取消不属于业务失败，不能继续进入结果分支或后续节点。
+	if cancelErr := executionCtx.Err(); cancelErr != nil {
+		return cancelErr
+	}
 
 	var status ExecutionStatus
 	if err != nil {
@@ -240,10 +287,16 @@ func RunNode(node *WorkflowNode, ctx *ExecutionContext) error {
 			var wg sync.WaitGroup
 			errChan := make(chan error, len(node.ConditionNodes))
 			for _, branch := range node.ConditionNodes {
+				if branch.ChildNode != nil {
+					if branch.ChildNode.Config == nil {
+						branch.ChildNode.Config = make(map[string]any)
+					}
+					branch.ChildNode.Config["fromNodeData"] = node.Config["fromNodeData"]
+				}
 				wg.Add(1)
 				go func(node *WorkflowNode) {
 					defer wg.Done()
-					if err = RunNode(node, ctx); err != nil {
+					if err := RunNode(node, ctx); err != nil {
 						errChan <- err
 					}
 				}(branch)
@@ -264,6 +317,16 @@ func RunNode(node *WorkflowNode, ctx *ExecutionContext) error {
 			lastStatus := ctx.GetStatus(node.Config["fromNodeId"].(string))
 			for _, branch := range node.ConditionNodes {
 				if branch.Config["type"] == string(lastStatus) {
+					if branch.ChildNode != nil {
+						if branch.ChildNode.Config == nil {
+							branch.ChildNode.Config = make(map[string]any)
+						}
+						fromNodeData, ok := ctx.GetOutput(node.Config["fromNodeId"].(string))
+						if !ok {
+							fromNodeData = nil
+						}
+						branch.ChildNode.Config["fromNodeData"] = fromNodeData
+					}
 					err := RunNode(branch, ctx)
 					if err != nil {
 						return fmt.Errorf("执行条件分支失败: %v", err)
@@ -274,6 +337,13 @@ func RunNode(node *WorkflowNode, ctx *ExecutionContext) error {
 	}
 
 	if node.ChildNode != nil {
+		if node.ChildNode.Config == nil {
+			node.ChildNode.Config = make(map[string]any)
+		}
+		fromNodeData, ok := ctx.GetOutput(node.Id)
+		if ok && fromNodeData != nil && node.ChildNode.Config["fromNodeData"] == nil {
+			node.ChildNode.Config["fromNodeData"] = fromNodeData
+		}
 		return RunNode(node.ChildNode, ctx)
 	}
 	return nil

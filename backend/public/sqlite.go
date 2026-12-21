@@ -75,10 +75,12 @@ func FileExists(file string) bool {
  * @return error 错误信息
  */
 func (s *Sqlite) Connect() error {
-	conn, err := sql.Open("sqlite", s.DbFile)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(60000)", s.DbFile)
+	conn, err := sql.Open("sqlite", dsn)
 	if err == nil {
 		s.Conn = conn
 		s.closed = false
+
 	}
 	return err
 }

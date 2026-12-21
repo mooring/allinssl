@@ -4,22 +4,28 @@ import (
 	"ALLinSSL/backend/public"
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
-	"github.com/joho/godotenv"
+	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/joho/godotenv"
+	"golang.org/x/mod/semver"
 )
 
 type Setting struct {
-	Timeout  int    `json:"timeout" form:"timeout"`
-	Secure   string `json:"secure" form:"secure"`
-	Https    string `json:"https" form:"https"`
-	Key      string `json:"key" form:"key"`
-	Cert     string `json:"cert" form:"cert"`
-	Username string `json:"username" form:"username"`
-	Password string `json:"password" form:"password"`
+	Timeout    int    `json:"timeout" form:"timeout"`
+	Secure     string `json:"secure" form:"secure"`
+	Https      string `json:"https" form:"https"`
+	Key        string `json:"key" form:"key"`
+	Cert       string `json:"cert" form:"cert"`
+	Username   string `json:"username" form:"username"`
+	Password   string `json:"password" form:"password"`
+	PluginPath string `json:"plugin_path" form:"plugin_path"`
 }
 
 func Get() (Setting, error) {
@@ -54,6 +60,7 @@ func Get() (Setting, error) {
 	}
 	username := data[0]["username"].(string)
 	setting.Username = username
+	setting.PluginPath = public.GetSettingIgnoreError("plugin_dir")
 	return setting, nil
 }
 
@@ -100,12 +107,19 @@ func Save(setting *Setting) error {
 		public.TimeOut = setting.Timeout
 		restart = true
 	}
-	if setting.Secure != "" && setting.Secure != public.Secure {
+	if setting.Secure != public.Secure {
+		// 非/开头则添加/
+		if setting.Secure != "" && setting.Secure[0] != '/' {
+			setting.Secure = "/" + setting.Secure
+		}
 		s.Where("key = 'secure'", []interface{}{}).Update(map[string]interface{}{"value": setting.Secure})
 		public.TimeOut = setting.Timeout
 		restart = true
 	}
-	if setting.Https != "" && setting.Https != public.GetSettingIgnoreError("https") {
+	if setting.PluginPath != "" && setting.PluginPath != public.GetSettingIgnoreError("plugin_dir") {
+		public.UpdateSetting("plugin_dir", setting.PluginPath)
+	}
+	if setting.Https != "" {
 		if setting.Https == "1" {
 			if setting.Key == "" || setting.Cert == "" {
 				return fmt.Errorf("key or cert is empty")
@@ -182,4 +196,34 @@ func Restart() {
 		}
 	}()
 	return
+}
+
+func GetVersion() (map[string]string, error) {
+	version := "v1.1.5"
+	update := "0"
+	newVersionObj, err := http.Get("https://allinssl.bt.cn/version.json")
+	if err != nil {
+		return map[string]string{
+			"version":     version,
+			"new_version": version,
+			"update":      update,
+			"log":         "",
+			"date":        "",
+		}, nil
+	}
+	defer newVersionObj.Body.Close()
+
+	var newVersionData map[string]string
+	body, _ := io.ReadAll(newVersionObj.Body)
+	err = json.Unmarshal(body, &newVersionData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse version data: %v", err)
+	}
+	if semver.Compare(newVersionData["version"], version) > 0 {
+		update = "1"
+	}
+	newVersionData["new_version"] = newVersionData["version"]
+	newVersionData["version"] = version
+	newVersionData["update"] = update
+	return newVersionData, nil
 }

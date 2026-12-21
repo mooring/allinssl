@@ -5,6 +5,7 @@ export interface CertListParams {
 	p?: number
 	limit?: number
 	search?: string
+	status?: number
 }
 
 /** 证书项 */
@@ -47,7 +48,6 @@ export interface ApplyCertResponse extends AxiosResponseData {
 
 /** 上传证书请求参数 */
 export interface UploadCertParams {
-	cert_id: string
 	cert: string
 	key: string
 }
@@ -117,5 +117,6 @@ export interface FreeProductItem {
 	code: string
 	num: number
 	valid_days: number
+	desc?: string
 	features: string[]
 }

@@ -4,11 +4,16 @@ import (
 	"ALLinSSL/backend/internal/cert"
 	certApply "ALLinSSL/backend/internal/cert/apply"
 	certDeploy "ALLinSSL/backend/internal/cert/deploy"
+	"ALLinSSL/backend/internal/module"
+	"ALLinSSL/backend/internal/private_ca"
 	"ALLinSSL/backend/internal/report"
 	"ALLinSSL/backend/public"
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // var executors map[string]func(map[string]any) (any, error)
@@ -18,6 +23,17 @@ import (
 // }
 
 func Executors(exec string, params map[string]any) (any, error) {
+	return executeWithContext(context.Background(), exec, params)
+}
+
+func executeWithContext(ctx context.Context, exec string, params map[string]any) (any, error) {
+	if module.Default != nil {
+		return module.Default.ExecuteWorkflow(ctx, exec, params, func(values map[string]any) (any, error) { return executeBuiltin(exec, values) })
+	}
+	return executeBuiltin(exec, params)
+}
+
+func executeBuiltin(exec string, params map[string]any) (any, error) {
 	switch exec {
 	case "apply":
 		return apply(params)
@@ -27,14 +43,29 @@ func Executors(exec string, params map[string]any) (any, error) {
 		return upload(params)
 	case "notify":
 		return notify(params)
+	case "private_ca":
+		return privateCa(params)
 	default:
 		return nil, nil
 	}
 }
 
+func privateCa(params map[string]any) (any, error) {
+	logger := params["logger"].(*public.Logger)
+	logger.Info("=============私有CA签发证书=============")
+	certificate, err := private_ca.WorkflowCreateLeafCert(params, logger)
+	if err != nil {
+		logger.Error(err.Error())
+		logger.Info("=============签发失败=============")
+		return nil, err
+	}
+	logger.Info("=============签发成功=============")
+	return certificate, nil
+}
+
 func apply(params map[string]any) (any, error) {
 	logger := params["logger"].(*public.Logger)
-	
+
 	logger.Info("=============申请证书=============")
 	certificate, err := certApply.Apply(params, logger)
 	if err != nil {
@@ -73,7 +104,7 @@ func deploy(params map[string]any) (any, error) {
 		logger.Info("=============部署失败=============")
 		return nil, err
 	}
-	
+
 	s, err := public.NewSqlite("data/data.db", "")
 	if err != nil {
 		logger.Error("新建数据库连接失败" + err.Error())
@@ -96,7 +127,7 @@ func deploy(params map[string]any) (any, error) {
 		logger.Info("=============部署失败=============")
 		return nil, err
 	}
-	
+
 	if params["skip"] != nil {
 		var skip int
 		switch v := params["skip"].(type) {
@@ -118,12 +149,14 @@ func deploy(params map[string]any) (any, error) {
 				if beSha256 == nowSha256 && deployData[0]["status"].(string) == "success" {
 					logger.Info("与上次部署的证书sha256相同且上次部署成功，跳过重复部署")
 					logger.Info("=============部署成功=============")
-					return nil, nil
+					return map[string]any{
+						"skip": true,
+					}, nil
 				}
 			}
 		}
 	}
-	
+
 	err = certDeploy.Deploy(params, logger)
 	var status string
 	if err != nil {
@@ -166,42 +199,99 @@ func upload(params map[string]any) (any, error) {
 			return nil, err
 		}
 		logger.Info("=============上传成功=============")
-		
+
 		return params, nil
-	} else {
-		certId := ""
-		switch v := params["cert_id"].(type) {
-		case float64:
-			certId = strconv.Itoa(int(v))
-		case string:
-			certId = v
-		default:
-			logger.Info("=============上传证书获取失败=============")
-			return nil, errors.New("证书 ID 类型错误")
-		}
-		result := map[string]any{}
-		certObj, err := cert.GetCert(certId)
-		if err != nil {
-			logger.Error(err.Error())
-			logger.Info("=============上传证书获取失败=============")
-			return nil, err
-		}
-		if certObj == nil {
-			logger.Error("证书不存在")
-			logger.Info("=============上传证书获取失败=============")
-			return nil, errors.New("证书不存在")
-		}
-		logger.Debug(fmt.Sprintf("证书 ID: %s", certId))
-		result["cert"] = certObj["cert"]
-		result["key"] = certObj["key"]
+	}
+	certId := ""
+	switch v := params["cert_id"].(type) {
+	case float64:
+		certId = strconv.Itoa(int(v))
+	case string:
+		certId = v
+	default:
+		logger.Info("=============上传证书获取失败=============")
+		return nil, errors.New("证书 ID 类型错误")
+	}
+	result := map[string]any{}
+	certObj, err := cert.GetCert(certId)
+	if err != nil {
+		logger.Error(err.Error())
+		logger.Info("=============上传证书获取失败=============")
+		return nil, err
+	}
+	if certObj == nil {
+		logger.Error("证书不存在")
+		logger.Info("=============上传证书获取失败=============")
+		return nil, errors.New("证书不存在")
+	}
+	logger.Debug(fmt.Sprintf("证书 ID: %s", certId))
+	result["cert"] = certObj["cert"]
+	result["key"] = certObj["key"]
+	useLocal, _ := params["use_local_cert"].(bool)
+	if !useLocal {
 		return result, nil
 	}
+	domains, _ := params["domains"].(string)
+	endDay, ok := params["end_day"].(float64)
+	if domains == "" || !ok || endDay < 1 {
+		logger.Error("请填写匹配域名和剩余有效期阈值")
+		return nil, errors.New("请填写匹配域名和剩余有效期阈值")
+	}
+	original, err := public.ParseCertificate([]byte(certObj["cert"]))
+	if err != nil {
+		logger.Error(err.Error())
+		return nil, err
+	}
+	if original.NotAfter.Sub(time.Now()).Hours()/24 > endDay {
+		return result, nil
+	}
+	matched, err := certApply.FindMatchedCert("", strings.Split(domains, ","), "local")
+	if err != nil {
+		logger.Error(err.Error())
+		return nil, err
+	}
+	if matched.DaysLeft <= endDay {
+		err = fmt.Errorf("没有符合条件的本地证书：剩余有效期必须大于 %g 天", endDay)
+		logger.Error(err.Error())
+		return nil, err
+	}
+	logger.Info(fmt.Sprintf("已从本地获取符合条件的证书，域名：%s，剩余有效期：%.2f 天", domains, matched.DaysLeft))
+	result["cert"] = matched.Data["cert"]
+	result["key"] = matched.Data["key"]
+	return result, nil
 }
 
 func notify(params map[string]any) (any, error) {
 	// fmt.Println("通知:", params)
 	logger := params["logger"].(*public.Logger)
 	logger.Info("=============发送通知=============")
+
+	if fromNodeData, ok := params["fromNodeData"].(map[string]any); ok && fromNodeData != nil {
+		if v, ok := fromNodeData["skip"].(bool); ok && v {
+			// 如果 skip 是 true，则跳过通知
+			var skip bool
+			switch v := params["skip"].(type) {
+			case int:
+				skip = v == 1
+			case float64:
+				skip = v == 1
+			case string:
+				skip = v == "1" || v == "true"
+			case bool:
+				skip = v
+			default:
+				skip = false
+			}
+			if skip {
+				logger.Debug("上个节点已跳过操作，跳过通知")
+				logger.Info("=============发送执行完成=============")
+				return map[string]any{
+					"skip": true,
+				}, nil
+			}
+		}
+	}
+
 	logger.Debug(fmt.Sprintf("发送通知：%s", params["subject"].(string)))
 	err := report.Notify(params)
 	if err != nil {

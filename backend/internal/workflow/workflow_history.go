@@ -4,6 +4,7 @@ import (
 	"ALLinSSL/backend/public"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -32,7 +33,7 @@ func GetListWH(id string, p, limit int64) ([]map[string]any, int, error) {
 		limits = []int64{0, limit}
 		if p > 1 {
 			limits[0] = (p - 1) * limit
-			limits[1] = p * limit
+			limits[1] = limit
 		}
 	}
 	if id == "" {
@@ -113,4 +114,66 @@ func GetExecLog(id string) (string, error) {
 		return "", err
 	}
 	return string(log), nil
+}
+
+func CleanWorkflowHistory(workflowIds []any) error {
+	s, err := GetSqliteObjWH()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	// 只清理本次删除的工作流，保留其他历史记录。
+	where := "workflow_id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(workflowIds)), ",") + ")"
+	data, err := s.Where(where, workflowIds).Select()
+	if err != nil {
+		return err
+	}
+	_, err = s.Where(where, workflowIds).Delete()
+	if err != nil {
+		return err
+	}
+	// 删除工作流执行日志
+	logPath := public.GetSettingIgnoreError("workflow_log_path")
+	if logPath == "" {
+		logPath = "logs/workflow"
+	}
+	for _, v := range data {
+		if id, ok := v["id"].(string); ok && id != "" {
+			logFile := filepath.Join(logPath, id+".log")
+			if _, err := os.Stat(logFile); err == nil {
+				if err := os.Remove(logFile); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// DelWorkflowHistory 删除工作流执行历史记录
+func DelWorkflowHistory(ids string) error {
+	idArr := strings.Split(ids, ",")
+	s, err := GetSqliteObjWH()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	_, err = s.Where("id IN ('"+strings.Join(idArr, "','")+"')", nil).Delete()
+	if err != nil {
+		return err
+	}
+	// 删除工作流执行日志
+	logPath := public.GetSettingIgnoreError("workflow_log_path")
+	if logPath == "" {
+		logPath = "logs/workflow"
+	}
+	for _, id := range idArr {
+		logFile := filepath.Join(logPath, id+".log")
+		if _, err := os.Stat(logFile); err == nil {
+			if err := os.Remove(logFile); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
