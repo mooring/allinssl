@@ -341,7 +341,8 @@ export const useController = () => {
         : $t("t_9_1745215914666"),
       component: HistoryModal,
       area: "80vw",
-      modalStyle: { maxHeight: "60vh", overflowY: "auto" },
+      modalStyle: { height: "60vh", minHeight: "60vh", maxHeight: "60vh", display: "flex", flexDirection: "column" },
+      contentStyle: { flex: "1", minHeight: "0", display: "flex", flexDirection: "column", overflowY: "auto" },
       componentProps: { id: workflow.id.toString() },
     });
   };
@@ -567,7 +568,8 @@ export const useHistoryController = (id: string) => {
       title: $t("t_0_1746579648713"),
       component: HistoryLogsModal,
       area: "80vw",
-      modalStyle: { maxHeight: "60vh", overflowY: "auto" },
+      modalStyle: { height: "60vh", minHeight: "60vh", maxHeight: "60vh", display: "flex", flexDirection: "column" },
+      contentStyle: { flex: "1", minHeight: "0", display: "flex", flexDirection: "column", overflowY: "auto" },
       componentProps: { id: workflowId },
     });
   };

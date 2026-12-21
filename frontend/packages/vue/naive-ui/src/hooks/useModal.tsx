@@ -47,6 +47,7 @@ export interface CustomModalOptions {
   confirmText?: string | Ref<string> | ComputedRef<string>; // 确认按钮文本
   cancelText?: string | Ref<string> | ComputedRef<string>; // 取消按钮文本
   modalStyle?: Record<string, any>; // 弹窗样式
+  contentStyle?: Record<string, any>; // 弹窗内容区样式
   confirmButtonProps?: ButtonProps; // 确认按钮props
   cancelButtonProps?: ButtonProps; // 取消按钮props
   component?: (() => Promise<Component>) | Component; // 组件

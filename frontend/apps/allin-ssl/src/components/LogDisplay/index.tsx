@@ -63,7 +63,7 @@ export default defineComponent({
 				title={props.title} // 使用 props.title
 				bordered={false}
 				class="w-full h-full flex flex-col" // 确保 NCard 充满高度
-				contentClass="!p-3 flex-grow overflow-hidden" // 让内容区域可滚动
+				contentClass="!p-3 flex-grow flex flex-col overflow-hidden" // 让内容区域可滚动
 				style={cssVarStyles.value} // 应用主题样式
 				headerClass="flex-shrink-0"
 				footerClass="flex-shrink-0"
@@ -103,7 +103,7 @@ export default defineComponent({
 						</NSpace>
 					),
 					default: () => (
-						<NSpin show={isLoading.value} class="h-full">
+						<NSpin show={isLoading.value} class="h-full" style={{ flex: 1, minHeight: 0 }}>
 							<NConfigProvider hljs={hljs} class="h-full">
 								<NLog
 									ref={logRef}

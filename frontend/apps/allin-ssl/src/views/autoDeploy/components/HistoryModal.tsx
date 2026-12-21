@@ -21,7 +21,7 @@ export default defineComponent({
 			fetch()
 		})
 		return () => (
-			<div class="flex w-full">
+			<div class="flex w-full h-full" style={{ minHeight: 0 }}>
 				<BaseComponent
 					v-slots={{
 						header: () => (
