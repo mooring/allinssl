@@ -44,6 +44,20 @@
 	:global(.n-log) {
 		line-height: 1.5 !important;
 		border-color: var(--n-divider-color) !important;
+		height: 100%;
+	}
+
+	/* 日志占满弹窗可用高度：打通 spin/config-provider 包裹层的高度链 */
+	:global(.n-spin-container),
+	:global(.n-spin-content),
+	:global(.n-config-provider) {
+		height: 100%;
+	}
+
+	:global(.n-log pre),
+	:global(.n-log code) {
+		height: 100%;
+		box-sizing: border-box;
 	}
 
 }

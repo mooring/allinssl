@@ -113,6 +113,8 @@ export default defineComponent({
 									fontSize={14}
 									class="h-full" // NLog 充满 NSpin
 									style={{
+										height: '100%',
+										boxSizing: 'border-box',
 										lineHeight: '1.5rem',
 										border: '1px solid var(--n-border-color)',
 										borderRadius: 'var(--n-border-radius)', // 使用 Naive UI 变量
