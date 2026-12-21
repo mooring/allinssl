@@ -92,7 +92,7 @@ export default defineComponent({
 		const columns = computed<DataTableColumns<CertItem>>(() => {
 			const details: DataTableColumns<CertItem> = compact.value ? [
 				{
-					key: 'domains', title: '域名与来源', width: LIST_NAME_WIDTH,
+					key: 'domains', title: '域名与来源', width: `calc(${LIST_NAME_WIDTH}px + 6rem)`,
 					render: row => (
 						<NFlex vertical size={0}>
 							{domain(row)}
@@ -101,7 +101,7 @@ export default defineComponent({
 					),
 				},
 			] : [
-				{ key: 'domains', title: $t('t_17_1745227838561'), width: LIST_NAME_WIDTH, render: domain },
+				{ key: 'domains', title: $t('t_17_1745227838561'), width: `calc(${LIST_NAME_WIDTH}px + 6rem)`, render: domain },
 				{ key: 'issuer', title: $t('t_18_1745227838154'), ellipsis: { tooltip: true } },
 				{ key: 'source', title: $t('t_21_1745227837972'), width: 90, render: source },
 			]
